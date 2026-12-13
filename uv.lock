@@ -151,22 +151,18 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
+    { name = "httpx" },
     { name = "psutil" },
     { name = "pydantic" },
+    { name = "textual" },
 ]
 
 [package.optional-dependencies]
 anthropic = [
     { name = "anthropic" },
 ]
-runtime = [
-    { name = "httpx" },
-]
 skills = [
     { name = "pyyaml" },
-]
-tui = [
-    { name = "textual" },
 ]
 
 [package.dev-dependencies]
@@ -184,13 +180,13 @@ dev = [
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.20,<1" },
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.25,<1" },
-    { name = "httpx", marker = "extra == 'runtime'", specifier = ">=0.28,<1" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "psutil", specifier = ">=6,<8" },
     { name = "pydantic", specifier = ">=2.10,<3" },
     { name = "pyyaml", marker = "extra == 'skills'", specifier = ">=6,<7" },
-    { name = "textual", marker = "extra == 'tui'", specifier = ">=8,<9" },
+    { name = "textual", specifier = ">=8,<9" },
 ]
-provides-extras = ["runtime", "tui", "anthropic", "skills"]
+provides-extras = ["anthropic", "skills"]
 
 [package.metadata.requires-dev]
 dev = [
