@@ -1,6 +1,17 @@
 # ConcurAgent
 
-面向代码分析与并发验证的本地 Agent。P2 支持 Responses 自主任务、操作审批、会话恢复和终端界面。JVM 并发实验将在 P3 接入。
+面向代码分析与并发验证的本地 Agent。P3 已将 Responses 自主任务、审批和会话恢复接入真实 JVM 的计数器验证、修复和回归。
+
+## Java 计数器与共享中间件
+
+以下演示使用本地 JDK 17、仓库自带样例和离线决策，构建与试验真实执行：
+
+```powershell
+uv sync --locked
+uv run --locked concuragent counter --demo --backend local --root examples/counter --allow-edit --allow-test
+```
+
+用 `concuragent report RUN_ID` 查看前后对照。参阅 [P3 运行与实测](docs/p3.md)、[共享集群与项目配置](docs/lab.md)。无中间件的样例无需启动实验室。
 
 ## 先试终端界面（无需密钥）
 
@@ -78,7 +89,7 @@ uv run --locked python scripts/check_size.py
 uv run --locked ruff check src tests scripts evals examples
 uv run --locked black --check src tests scripts evals examples
 uv run --locked mypy src scripts evals
-uv run --locked pytest -m "not docker and not jvm and not live" --cov --cov-fail-under=90.01
+uv run --locked pytest -m "not docker and not live" --cov --cov-fail-under=90.01
 uv build
 ```
 
