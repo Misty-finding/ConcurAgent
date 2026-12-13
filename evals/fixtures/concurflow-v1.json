@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "sources": {
+    "docs/validation/group-buy-live-20261115.json": "e43d1813c84027cf7a3fc8cf97cd8af0519c1bb59392b6e44fa1585136f21d29",
+    "docs/validation/entry-capacity-original-budget.json": "e8c91cee69798c5169f5ff02e272dab3dbc0a899fad3a101c3dc0e401a7bfd19",
+    "docs/validation/entry-real-model-workflow.json": "aa4dc01d34eaf90b76cc76596cf7496beca80aaed15eabd82302252f89de1a7d",
+    "runs/configured-entry-live-20261116-2/events.jsonl": "cd200bbf1cb86df6a45fafdd73cb15e236c8ccd0bf892bae5db32158dc778545",
+    "runs/configured-entry-live-20261116-2/metrics.json": "1d363165b3fd992302b2edcec588b4969b4047d3af32ff5e13f6921986681035",
+    "docs/validation/jvm-rapid-acceptance.json": "babf6917b9c4dd1bc082a08a3b7aef843e6262d0a784300e1952c338da422c0e"
+  },
+  "auto_discovery": {
+    "requests": 24,
+    "tokens": 151132,
+    "status": "partial",
+    "dynamic_execution": false
+  },
+  "preflight": {
+    "available": 25019,
+    "stage_caps": [
+      22000,
+      26000,
+      20000,
+      24000
+    ],
+    "paid_requests": 0
+  },
+  "configured_entry": {
+    "seed": 17,
+    "requests": 16,
+    "parallelism": 8,
+    "orders": 1,
+    "teams": 1,
+    "locks": 1,
+    "mark_events": 17,
+    "candidates": 0,
+    "rapid": false,
+    "elapsed_s": 573.8,
+    "turns": [
+      {
+        "stage": "experiment_plan",
+        "input_bound": 16634,
+        "output_bound": 1800,
+        "input_used": 3817,
+        "output_used": 732,
+        "model_s": 30.078
+      },
+      {
+        "stage": "audit",
+        "input_bound": 20713,
+        "output_bound": 1200,
+        "input_used": 4283,
+        "output_used": 635,
+        "model_s": 25.219
+      },
+      {
+        "stage": "trace_analysis",
+        "input_bound": 13344,
+        "output_bound": 1200,
+        "input_used": 3058,
+        "output_used": 627,
+        "model_s": 25.343
+      }
+    ]
+  },
+  "counter": {
+    "expected": 24,
+    "seeds": [
+      17,
+      41,
+      83
+    ],
+    "buggy": [
+      7,
+      9,
+      5
+    ],
+    "fixed": [
+      24,
+      24,
+      24
+    ],
+    "model_calls": 0
+  }
+}
