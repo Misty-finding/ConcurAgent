@@ -193,12 +193,11 @@ async def execute(
     async with database(home) as db:
         log = Journal(db, run_id)
         current = await log.load()
-        if not provider and json.loads(current["plan"]).get("model") == "counter-demo":
+        config = json.loads(current["plan"])
+        if config.get("counter") and config.get("endpoint") == "https://offline.invalid":
             from concuragent.domains.concurrency.demo import provider as demo
 
-            spec = AgentSpec.model_validate_json(current["plan"])
-            if spec.endpoint == "https://offline.invalid" and spec.model == "counter-demo":
-                provider = demo()
+            provider = demo()
         with writer(folder):
             while True:
                 row = await log.load()

@@ -75,3 +75,27 @@ async def test_cancel_in_flight(tmp_path):
         state = await client.call("budget.get", run_id=key)
         assert state["status"] == "cancelled"
         assert state["budget"]["unknown"] > 0 and state["budget"]["dispatched"] == 1
+
+
+async def test_demo_counter_requires_explicit_experiment_approval(tmp_path):
+    core = Core(
+        tmp_path, ROOT.parent / "counter", "demo", "https://offline.invalid", 40000, 8, offline()
+    )
+    async with Server(tmp_path, core.dispatch):
+        client = Client(tmp_path)
+        task = await client.call(
+            "run.start", prompt="check", client_key="demo-counter", counter="docker"
+        )
+        await asyncio.gather(*core.pending.values())
+        key = task["run_id"]
+        state = await client.call("run.status", run_id=key)
+        assert state["approval"]["action"]["tool"] == "experiment"
+        await client.call(
+            "approval.resolve",
+            run_id=key,
+            action_hash=state["approval"]["action_hash"],
+            decision="deny",
+        )
+        await asyncio.gather(*core.pending.values())
+        result = await client.call("run.status", run_id=key)
+        assert result["error"] == "approval_denied" and "jobs" not in result

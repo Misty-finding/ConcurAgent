@@ -100,7 +100,7 @@ class Agent:
             and action.path != "CounterService.java"
         ):
             raise RunError("outside_counter_scope")
-        if self.spec.goal == "inspect" and action.tool in {"edit", "test"}:
+        if self.spec.goal == "inspect" and action.tool in {"edit", "test", "experiment"}:
             raise RunError("inspect_read_only")
         frame.feedback = ""
         frame.call_id = reply.call_id or f"call_{frame.turn}"

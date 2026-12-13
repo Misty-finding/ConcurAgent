@@ -92,8 +92,9 @@ class ConcurApp(App[None]):
             )
             self.seq = event["seq"]
         budget = data["budget"]
+        stage = data["jobs"][-1]["stage"] if data.get("waiting") == "job" else None
         self.query_one("#budget", Static).update(
-            f"{data['status']} · {data['next']}\n用量 {budget['used']} / {budget['token_limit']}\n"
+            f"{data['status']} · {stage or data['next']}\n用量 {budget['used']} / {budget['token_limit']}\n"
             f"在途 {budget['held']}   未知 {budget['unknown']}"
         )
         self.query_one("#delta", Static).update(data["worker_error"] or data["delta"])
@@ -102,6 +103,7 @@ class ConcurApp(App[None]):
         if data["status"] != self.last or pending and self.ticket != pending:
             self.last = data["status"]
             if self.last == "waiting" and data.get("waiting") == "job":
+                self.ticket = ""
                 self.say("实验执行中 · " + data["jobs"][-1]["id"])
             elif self.last == "waiting":
                 ticket = data["approval"]

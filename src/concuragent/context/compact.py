@@ -93,8 +93,8 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
             old.append({**info, "summary": redact(r.preview)})
     state["evidence"] = needed
     if spec.counter and review:
-        state["current_source"] = (folder / "work" / "CounterService.java").read_text(
-            encoding="utf-8-sig"
+        state["current_source"] = redact(
+            (folder / "work" / "CounterService.java").read_text(encoding="utf-8-sig")
         )
         state["diffs"] = [
             redact(get(folder / "objects", r.ref)) for r in frame.history if r.tool == "edit"
