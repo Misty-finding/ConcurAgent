@@ -60,3 +60,11 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--strict-markers --import-mode=importlib"
 markers = ["docker: isolated Docker", "jvm: Java tools", "live: paid model"]
+
+[tool.coverage.run]
+patch = ["subprocess"]
+branch = true
+source = ["concuragent"]
+
+[tool.coverage.report]
+precision = 2
