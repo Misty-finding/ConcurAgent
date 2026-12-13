@@ -1,0 +1,25 @@
+"""持久化状态只携带值、引用和游标。"""
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from concuragent.contracts.plan import Receipt
+
+
+class Frame(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    snapshot: str
+    origin: str
+    allow_edit: bool = False
+    allow_test: bool = False
+    turn: int = 1
+    response: str = ""
+    pending: Receipt | None = None
+    history: list[Receipt] = Field(default_factory=list)
+    error: str | None = None
+    resume_at: str | None = None
+    outcome: str = "running"
+    action_hash: str = ""
+    expected_after: str = ""
+    patch_ref: str = ""
+    packet_units: int = 0
