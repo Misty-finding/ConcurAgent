@@ -36,3 +36,18 @@ async def test_no_fabricated_line_range(tmp_path: Path) -> None:
     (tmp_path / "short.py").write_text("one\ntwo\n", encoding="utf-8")
     with pytest.raises(ReadError, match="invalid_range"):
         await read_source(tmp_path, ReadRequest(path="short.py", end=3))
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "error"),
+    [
+        ("config.env", b"example", "unsupported_type"),
+        ("binary.txt", b"\x00", "invalid_text"),
+        ("escaped.txt", b"\x1b[2J", "invalid_text"),
+        ("broken.py", b"\xff", "invalid_text"),
+    ],
+)
+async def test_only_render_safe_text(tmp_path: Path, name: str, content: bytes, error: str) -> None:
+    (tmp_path / name).write_bytes(content)
+    with pytest.raises(ReadError, match=error):
+        await read_source(tmp_path, ReadRequest(path=name))
