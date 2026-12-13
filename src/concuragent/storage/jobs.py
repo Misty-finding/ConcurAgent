@@ -14,7 +14,16 @@ from concuragent.storage.db import transaction
 class JobStore:
     db: aiosqlite.Connection
 
-    async def submit(self, run_id: str, call_id: str, plan_hash: str, snapshot: str) -> str:
+    async def submit(
+        self,
+        run_id: str,
+        call_id: str,
+        plan_hash: str,
+        snapshot: str,
+        *,
+        profile: str | None = None,
+        kind: str = "counter",
+    ) -> str:
         async with transaction(self.db):
             async with self.db.execute(
                 "SELECT * FROM jobs WHERE run_id=? AND call_id=?", (run_id, call_id)
@@ -30,7 +39,22 @@ class JobStore:
                 VALUES(?,?,?,?,?,'queued')""",
                 (job, run_id, call_id, plan_hash, snapshot),
             )
+            if profile is not None:
+                await self.db.execute(
+                    "INSERT INTO experiments(job_id,profile,kind) VALUES(?,?,?)",
+                    (job, profile, kind),
+                )
         return job
+
+    async def renew(self, lease: Lease, now: int, ttl: int) -> None:
+        async with transaction(self.db):
+            updated = await self.db.execute(
+                """UPDATE jobs SET lease_until=?
+                WHERE id=? AND owner=? AND epoch=? AND lease_until>? AND state='active'""",
+                (now + ttl, lease.job_id, lease.owner, lease.epoch, now),
+            )
+            if updated.rowcount != 1:
+                raise RunError("stale_lease")
 
     async def claim(self, job_id: str, owner: str, now: int, ttl: int) -> Lease:
         if ttl <= 0 or not owner:
