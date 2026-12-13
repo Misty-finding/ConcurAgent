@@ -178,13 +178,14 @@ class ConcurApp(App[None]):
             report = await call("report.get", run_id=self.key)
             for r in report["receipts"]:
                 self.say(f"#{r['turn']} {r['tool']} · {r['preview']}")
-        elif command.startswith("/") and command != "/repair":
+        elif command.startswith("/") and command not in {"/repair", "/counter"}:
             raise RunError("unknown_command")
         else:
             self.say("你  ›  " + text)
             task = await call(
                 "run.start",
-                prompt=arg if command == "/repair" else text,
+                prompt=arg if command in {"/repair", "/counter"} else text,
+                counter="docker" if command == "/counter" else None,
                 goal="repair" if command == "/repair" else "inspect",
                 client_key=uuid4().hex,
                 session=self.session,

@@ -86,13 +86,15 @@ class Core:
         if method == "session.resume":
             return {"runs": await sessions(self.home, self.root, p.get("session", ""))}
         if method == "run.start":
+            counter = p.get("counter")
             spec = AgentSpec(
                 model=self.model,
                 endpoint=self.url,
                 prompt=p["prompt"],
-                goal=p.get("goal", "inspect"),
+                goal="repair" if counter else p.get("goal", "inspect"),
+                counter=counter,
                 session=p.get("session", ""),
-                review=p.get("review", False),
+                review=bool(counter) or p.get("review", False),
             )
             if not p.get("client_key"):
                 raise RunError("missing_client_key")

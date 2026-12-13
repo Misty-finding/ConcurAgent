@@ -13,12 +13,24 @@ from concuragent.config.profile import profile
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.run import RunError
 from concuragent.memory.facts import remember
+from concuragent.reports.experiment import markdown, report
 from concuragent.reports.session import query
 from concuragent.runtime.session import execute
 from concuragent.runtime.start import start_agent
 from concuragent.storage.db import database
 
-AGENT_COMMANDS = ("ask", "approve", "deny", "cancel", "sessions", "remember", "reconcile", "patch")
+AGENT_COMMANDS = (
+    "ask",
+    "counter",
+    "report",
+    "approve",
+    "deny",
+    "cancel",
+    "sessions",
+    "remember",
+    "reconcile",
+    "patch",
+)
 
 
 def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -26,13 +38,22 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
         p = commands.add_parser(name)
         p.add_argument("--state-dir", type=Path)
         p.add_argument("--json", action="store_true")
-        if name in ("ask", "approve", "deny"):
+        if name in ("ask", "counter", "approve", "deny"):
             p.add_argument("--profile", type=Path)
-        if name in ("ask", "remember", "sessions"):
+        if name in ("ask", "counter", "remember", "sessions"):
             p.add_argument("--root", type=Path, required=True)
-        if name in ("ask", "sessions"):
+        if name in ("ask", "counter", "sessions"):
             p.add_argument("--session", default="")
-        if name == "ask":
+        if name == "counter":
+            p.add_argument("--backend", choices=("local", "docker"), default="docker")
+            p.add_argument("--demo", action="store_true")
+            p.add_argument("--model")
+            p.add_argument("--tokens", type=int)
+            p.add_argument("--turns", type=int)
+            p.add_argument("--client-key", default="")
+            p.add_argument("--allow-edit", action="store_true")
+            p.add_argument("--allow-test", action="store_true")
+        elif name == "ask":
             p.add_argument("prompt")
             p.add_argument("--model")
             p.add_argument("--repair", action="store_true")
@@ -55,6 +76,13 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
 
 async def agent_command(home: Path, args: argparse.Namespace) -> dict[str, Any]:
     name = args.command
+    if name == "counter":
+        from concuragent.app.counter import counter
+
+        return await counter(home, args)
+    if name == "report":
+        result = await report(home, args.run_id)
+        return result if args.json else {"text": markdown(result)}
     if name == "sessions":
         return {"runs": await sessions(home, args.root, args.session)}
     if name == "patch":

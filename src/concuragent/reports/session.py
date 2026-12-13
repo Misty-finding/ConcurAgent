@@ -133,7 +133,7 @@ def render_session(data: dict[str, Any], as_json: bool) -> str:
         rows.append(f"  #{r['turn']} {r['tool']} {detail}   {r['ref'][:12]}")
     if data["error"]:
         rows.append(f"停止原因: {data['error']}")
-    if data["mode"] == "responses":
+    if data["mode"] in {"responses", "demo"}:
         rows[2] = (
             f"Token: {pool['used']} / {pool['token_limit']}，未知保留 {pool['unknown']}，在途 {pool['held']}"
         )
