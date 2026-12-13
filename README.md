@@ -25,3 +25,16 @@ uv run --locked concuragent read calc.py --root examples/mini --json
 路径相对于 `--root`（默认当前目录）。只读 UTF-8 的 .py、.java、.md、.txt 文件，单个文件最多 256 KiB，每次最多 80 行。拒绝绝对路径、上级目录、隐藏目录和链接。成功退出码 0；任务失败退出码 1，文本错误写 stderr，JSON 模式始终在 stdout 给出结果；命令格式错误退出码 2。
 
 后续对照见[迁移清单](docs/migration-map.md)。
+
+## 本地检查
+
+```powershell
+uv run --locked python scripts/check_size.py
+uv run --locked ruff check src tests scripts examples
+uv run --locked black --check src tests scripts examples
+uv run --locked mypy src scripts
+uv run --locked pytest -m "not docker and not jvm and not live"
+uv build
+```
+
+物理行数超过 400 行预警，超过 500 行检查失败。只有 `src/concuragent/ui/` 下的展示文件允许超过 500 行。
