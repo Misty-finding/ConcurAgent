@@ -13,6 +13,7 @@ from concuragent.reports.session import query
 from concuragent.runtime.session import execute
 from concuragent.runtime.start import start_agent
 from concuragent.storage.db import database
+from concuragent.storage.jobs import JobStore
 from concuragent.storage.lock import writer
 from concuragent.transport.rpc import Data, Server
 
@@ -110,6 +111,9 @@ class Core:
                 return {"run_id": key, "session": state["session"]}
         key = p["run_id"]
         await self._scope(key)
+        if method == "job.get":
+            async with database(self.home) as db:
+                return await JobStore(db).inspect(key, p["job_id"])
         if method == "approval.resolve":
             await approve(self.home, key, p["action_hash"], p["decision"])
             self.launch(key)
