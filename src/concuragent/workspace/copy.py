@@ -1,0 +1,65 @@
+"""有限、可重复校验的源码副本。"""
+
+import hashlib
+import os
+from pathlib import Path
+
+from concuragent.contracts.run import RunError
+from concuragent.contracts.tools import READ
+from concuragent.policy.paths import resolve_source
+
+SKIP = {"node_modules", "target", "dist", "build", "__pycache__", "venv"}
+
+
+def materialize(
+    root: Path, destination: Path | None = None, *, replacement: tuple[Path, bytes] | None = None
+) -> str:
+    """生成清单指纹；可复制或预演一次修改，绝不写回来源。"""
+    root = root.resolve(strict=True)
+    if not root.is_dir():
+        raise RunError("invalid_root")
+    if destination:
+        if destination.resolve().is_relative_to(root):
+            raise RunError("recursive_workspace")
+        destination.mkdir(parents=True, exist_ok=False)
+    files = size = visited = 0
+    fingerprint = hashlib.sha256()
+    for directory, folders, names in os.walk(root, onerror=_raise):
+        here = Path(directory)
+        visited += len(folders) + len(names)
+        if visited > 10000:
+            raise RunError("workspace_too_large")
+        folders[:] = sorted(
+            name for name in folders if not name.startswith(".") and name not in SKIP
+        )
+        for name in [*folders, *sorted(names)]:
+            if name.startswith("."):
+                continue
+            path = here / name
+            if path.is_symlink() or path.is_junction():
+                raise RunError("linked_workspace")
+            if name in folders or path.suffix.lower() not in READ.suffixes:
+                continue
+            rel = path.relative_to(root)
+            source = resolve_source(root, rel.as_posix())
+            if replacement and replacement[0] == source:
+                data = replacement[1]
+            else:
+                with source.open("rb") as stream:
+                    data = stream.read(READ.max_bytes + 1)
+            size += len(data)
+            files += 1
+            if files > 512 or size > 8 * 1024 * 1024 or len(data) > READ.max_bytes:
+                raise RunError("workspace_too_large")
+            fingerprint.update(rel.as_posix().encode() + b"\0" + hashlib.sha256(data).digest())
+            if destination:
+                target = destination / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+    if not files:
+        raise RunError("empty_workspace")
+    return fingerprint.hexdigest()
+
+
+def _raise(error: OSError) -> None:
+    raise error

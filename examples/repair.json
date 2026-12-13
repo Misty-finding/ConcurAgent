@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "goal": "repair",
+  "steps": [
+    {
+      "tool": "read",
+      "path": "calc.py"
+    },
+    {
+      "tool": "test",
+      "expected": "fail"
+    },
+    {
+      "tool": "edit",
+      "path": "calc.py",
+      "old": "return -1",
+      "new": "return 0"
+    },
+    {
+      "tool": "test"
+    },
+    {
+      "tool": "recall",
+      "turn": 2,
+      "lines": 6
+    },
+    {
+      "tool": "read",
+      "path": "calc.py"
+    }
+  ]
+}
