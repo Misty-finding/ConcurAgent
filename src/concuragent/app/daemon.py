@@ -39,6 +39,7 @@ class Core:
         self.stream: dict[str, str] = {}
         self.errors: dict[str, str] = {}
         self.lock = asyncio.Lock()
+        self.ready = asyncio.Event()
 
     async def _drive(self, key: str) -> None:
         def delta(text: str) -> None:
@@ -145,5 +146,6 @@ class Core:
         await asyncio.to_thread(directory.mkdir, mode=0o700, parents=True, exist_ok=True)
         with writer(directory):
             async with Server(self.home, self.dispatch):
+                self.ready.set()
                 await stop.wait()
             await asyncio.gather(*list(self.pending.values()))

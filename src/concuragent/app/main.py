@@ -9,6 +9,7 @@ from io import TextIOWrapper
 from pathlib import Path
 
 from concuragent.app.bootstrap import read
+from concuragent.app.serve import register_service, serve
 from concuragent.app.tasks import register, task_command
 from concuragent.reports.render import render
 
@@ -30,7 +31,10 @@ def main() -> int:
     reader.add_argument("--end", type=int, help="最后一行（含），默认最多取 80 行")
     reader.add_argument("--json", action="store_true", help="输出结构化结果及节点轨迹")
     register(commands)
+    register_service(commands)
     args = parser.parse_args()
+    if args.command in {"tui", "serve"}:
+        return serve(args)
     if args.command not in {"read", "doctor"}:
         return task_command(args)
     if args.command == "read":
