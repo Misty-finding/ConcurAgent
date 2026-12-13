@@ -8,6 +8,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from lab_lease import lease, setup_redis
+
 from concuragent.infra.profiles import Project
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,21 +180,43 @@ def smoke() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="管理共享实验室，不操作已有业务容器")
-    parser.add_argument("command", choices=("up", "stop", "check", "smoke", "bindings"))
+    parser.add_argument(
+        "command", choices=("up", "stop", "check", "smoke", "bindings", "acquire", "release")
+    )
     parser.add_argument("--project", type=Path)
     parser.add_argument("--run")
     parser.add_argument("--trial")
     args = parser.parse_args()
-    if args.command == "bindings":
+    if args.command in {"bindings", "acquire", "release"}:
         if not (args.project and args.run and args.trial):
             parser.error("bindings requires --project --run --trial")
-        print(json.dumps(Project.load(args.project).bindings(args.run, args.trial), indent=2))
+        project = Project.load(args.project)
+        if args.command == "bindings":
+            print(json.dumps(project.bindings(args.run, args.trial), indent=2))
+        else:
+            check()
+            print(
+                lease(
+                    project,
+                    args.run,
+                    args.trial,
+                    ENV.parent / "leases",
+                    args.command == "release",
+                    sql,
+                    mq,
+                    redis,
+                )
+            )
         return
     if args.command == "up":
         initialize()
         compose("up", "-d", "--pull", "missing", timeout=300)
         wait_ready()
         bootstrap()
+        for path in (ENV.parent / "leases").glob("ca*.env"):
+            data = dict(line.split("=", 1) for line in path.read_text().splitlines())
+            if data.get("REDIS_USER") == path.stem and path.stem == data.get("LAB_SCOPE"):
+                setup_redis(redis, path.stem, data["REDIS_PASSWORD"])
         for _ in range(20):
             try:
                 check()

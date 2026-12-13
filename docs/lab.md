@@ -14,3 +14,19 @@ up 按需启动 8 个长期服务，初始化 MySQL GTID 主从复制、Redis �
 项目用 TOML 引用逻辑服务。bindings 给出网络内 DNS 和项目 / 运行 / 试验范围，不输出密码，不负责建表。两份示例在 configs/projects 下。Redis 客户端要支持 Cluster 和键前缀，不使用 SELECT。业务终态以 MySQL 主库为准，副本读取单独等待 GTID。消息隔离采用独立 vhost。禁止整库清理、把管理凭据放入模型上下文或把普通 JVM 实验连上此网络。
 
 smoke 只为新生成的两个作用域建立同名表、同名逻辑键和同名队列。写主库、读副本，跨 Redis 节点读取并从另一 MQ 节点列队列，结束销毁本次样例。P4 再对真实业务接入限定身份、SQL fixture、后台组件开关和异常回收。
+
+## 让两个应用复用同一套集群
+
+```powershell
+uv run python scripts/lab.py acquire --project configs/projects/orders.toml --run dev --trial a
+uv run python scripts/lab.py acquire --project configs/projects/booking.toml --run dev --trial a
+```
+
+命令只输出私有 env 文件位置。把该文件作为本地容器的 env_file 并接入 concuragent-lab_default 内网；应用需要显式读取 MYSQL_PRIMARY、MYSQL_DATABASE、MYSQL_USER、MYSQL_PASSWORD，Redis Cluster 节点 / 用户 / 密码 / 前缀，以及 MQ_NODES、MQ_USER、MQ_PASSWORD、MQ_VHOST。具体变量见 bindings 输出和各服务前缀。集群 DNS 只能在该网络中解析。不要把连接文件交给模型或提交到 Git。
+
+相同身份重复申请返回同一个环境。Redis 重启后执行 up 或重新 acquire 恢复 ACL。应用停用后用同样的三个参数调用 release，删除该空间的用户、库、按前缀的普通文本键及 vhost。不要在同一作用域并行申请和回收。管理员权限仍留在受信控制端，网络仅允许受信应用接入；这些本机逻辑边界不能替代生产租户隔离。
+
+```powershell
+uv run python scripts/lab.py release --project configs/projects/orders.toml --run dev --trial a
+uv run python scripts/lab.py release --project configs/projects/booking.toml --run dev --trial a
+```
