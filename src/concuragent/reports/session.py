@@ -1,0 +1,88 @@
+"""本地查询仅访问已持久化的事件与工件，不唤醒执行。"""
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+from concuragent.budget.ledger import usage
+from concuragent.contracts.frame import Frame
+from concuragent.contracts.plan import Receipt
+from concuragent.contracts.run import RunError
+from concuragent.runtime.session import run_folder
+from concuragent.storage.artifacts import get
+from concuragent.storage.db import database
+from concuragent.storage.journal import Journal
+from concuragent.tools.invoke import page
+
+
+async def query(
+    home: Path, key: str, command: str = "status", *, ref: str = "", start: int = 1, lines: int = 20
+) -> dict[str, Any]:
+    """按同一 Run 的已提交回执定位工件，不接受任意路径。"""
+    folder = run_folder(home, key)
+    async with database(home) as db:
+        log = Journal(db, key)
+        await db.execute("BEGIN")
+        row = await log.load()
+        frame = Frame.model_validate_json(row["frame"])
+        data: dict[str, Any] = {
+            "run_id": key,
+            "mode": "scripted",
+            "status": row["status"],
+            "next": frame.resume_at or row["cursor"],
+            "error": frame.error,
+            "workspace": str(folder / "work"),
+            "budget": await usage(db, key),
+            "real_requests": 0,
+            "revision": frame.snapshot,
+        }
+        if command == "trace":
+            return {**data, "events": await log.events()}
+        rows = await db.execute_fetchall(
+            "SELECT receipt FROM calls WHERE run_id=? ORDER BY turn", (key,)
+        )
+        items = [Receipt.model_validate_json(entry["receipt"]) for entry in rows]
+        if command == "evidence":
+            item = next((r for r in items if ref in (str(r.turn), r.ref)), None)
+            if not item:
+                raise RunError("unknown_receipt")
+            raw = await asyncio.to_thread(get, folder / "objects", item.ref)
+            return {
+                "run_id": key,
+                "ref": item.ref,
+                "turn": item.turn,
+                "start": start,
+                "total_lines": len(raw.splitlines() or [""]),
+                "text": page(raw, start, lines),
+            }
+        return {**data, "receipts": [item.model_dump(mode="json") for item in items]}
+
+
+async def recent(home: Path) -> dict[str, Any]:
+    async with database(home) as db:
+        rows = await db.execute_fetchall(
+            "SELECT id,status,cursor,created_at FROM runs ORDER BY rowid DESC LIMIT 20"
+        )
+        return {"runs": [dict(row) for row in rows]}
+
+
+def render_session(data: dict[str, Any], as_json: bool) -> str:
+    if as_json or "runs" in data or "events" in data:
+        return json.dumps(data, ensure_ascii=False, indent=None if as_json else 2)
+    if "text" in data:
+        return str(data["text"])
+    pool = data["budget"]
+    rows = [
+        f"Run: {data['run_id']}   {data['status']} → {data['next']}",
+        f"工作副本: {data['workspace']}",
+        f"模拟额度: {pool['used']}/{pool['token_limit']}，预留 {pool['held']}，轮数 {pool['turns']}",
+    ]
+    for r in data["receipts"]:
+        detail = r["path"] or ""
+        if r["tool"] == "test":
+            detail = f"exit={r['exit_code']}，运行 {r['tests_run']} 项"
+        rows.append(f"  #{r['turn']} {r['tool']} {detail}   {r['ref'][:12]}")
+    if data["error"]:
+        rows.append(f"停止原因: {data['error']}")
+    return "\n".join(rows)
