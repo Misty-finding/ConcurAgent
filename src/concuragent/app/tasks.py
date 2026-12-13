@@ -12,6 +12,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from concuragent.app.agent_cli import AGENT_COMMANDS, agent_command, register_agent
+from concuragent.config.profile import profile
 from concuragent.contracts.plan import Plan
 from concuragent.contracts.run import RunError
 from concuragent.contracts.tools import ReadError
@@ -20,6 +22,7 @@ from concuragent.runtime.session import NODES, create_run, execute
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    register_agent(commands)
     for name, description in {
         "run": "在独立副本运行 JSON 计划",
         "resume": "从上次检查点继续",
@@ -34,6 +37,8 @@ def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> N
         if name not in {"run", "runs"}:
             sub.add_argument("run_id")
         if name in {"run", "resume"}:
+            if name == "resume":
+                sub.add_argument("--profile", type=Path)
             sub.add_argument("--pause-after", choices=sorted(NODES - {"R11", "R12"}))
         if name == "run":
             sub.add_argument("plan", type=Path)
@@ -65,6 +70,12 @@ def load_plan(path: Path) -> Plan:
 
 async def dispatch(args: argparse.Namespace) -> int:
     home = (args.state_dir or default_home()).resolve()
+    if args.command in AGENT_COMMANDS:
+        data = await agent_command(home, args)
+        print(render_session(data, args.json))
+        return int(data.get("status") in {"failed", "partial", "cancelled"})
+    if args.command == "resume":
+        profile(args.profile)
     if args.command == "runs":
         print(render_session(await recent(home), args.json))
         return 0

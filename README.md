@@ -1,6 +1,20 @@
 # ConcurAgent
 
-面向代码分析与并发验证的本地 Agent。P1 支持固定计划驱动的本地读写、测试和跨进程恢复，尚未接入真实模型或 JVM 实验。
+面向代码分析与并发验证的本地 Agent。P2 支持 Responses 自主任务、操作审批、会话恢复和终端界面。JVM 并发实验将在 P3 接入。
+
+## 先试终端界面（无需密钥）
+
+仓库根目录执行 `uv sync --locked` 后，在两个终端分别运行：
+
+```powershell
+uv run --locked concuragent serve --demo --root examples/mini
+```
+
+```powershell
+uv run --locked concuragent tui
+```
+
+输入一个问题，按 F6 查看原文。演示只用固定响应；[P2 手册](docs/p2.md)包含真实模型配置、费用、修复、审批、回查和 P3 交接。
 
 ## 开发环境
 

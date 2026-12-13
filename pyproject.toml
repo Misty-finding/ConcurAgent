@@ -12,11 +12,11 @@ dependencies = [
   "pydantic>=2.10,<3",
   "aiosqlite>=0.20,<1",
   "psutil>=6,<8",
+  "httpx>=0.28,<1",
+  "textual>=8,<9",
 ]
 
 [project.optional-dependencies]
-runtime = ["httpx>=0.28,<1"]
-tui = ["textual>=8,<9"]
 anthropic = ["anthropic>=0.25,<1"]
 skills = ["pyyaml>=6,<7"]
 

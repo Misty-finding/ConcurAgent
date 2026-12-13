@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Plan
+from concuragent.contracts.plan import Plan, ToolAction
 from concuragent.contracts.run import RunError
 from concuragent.model.plan import decode, packet_cost, scripted_response
 from concuragent.runtime.finish import check_goal
@@ -69,10 +69,17 @@ async def tick(node: str, frame: Frame, plan: Plan, folder: Path) -> tuple[str, 
             target, frame.resume_at = frame.resume_at, None
             return target, change
 
-    action = decode(plan, frame)
+    return await tool_tick(node, frame, plan.goal, folder, decode(plan, frame))
+
+
+async def tool_tick(
+    node: str, frame: Frame, goal: str, folder: Path, action: ToolAction
+) -> tuple[str, Change]:
+    work = folder / "work"
+    change = Change(turn=frame.turn)
     match node:
         case "T01":
-            if plan.goal == "inspect" and action.tool == "edit":
+            if goal == "inspect" and action.tool == "edit":
                 raise RunError("inspect_read_only")
             return "T02", change
         case "T02":

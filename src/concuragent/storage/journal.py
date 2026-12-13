@@ -6,6 +6,7 @@ from pathlib import Path
 import aiosqlite
 
 from concuragent.budget.ledger import reserve
+from concuragent.budget.remote import Charge, reserve_call
 from concuragent.contracts.run import RunError
 from concuragent.storage.db import transaction
 
@@ -20,6 +21,7 @@ class Change:
     receipt: str | None = None
     action_hash: str = ""
     artifact: tuple[str, int] | None = None
+    charge: Charge | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +46,8 @@ class Journal:
 
     async def events(self) -> list[dict[str, object]]:
         rows = await self.db.execute_fetchall(
-            "SELECT seq,node,detail,created_at FROM events WHERE run_id=? ORDER BY seq", (self.id,)
+            "SELECT seq,node,detail,created_at,elapsed_ms,turn,role,snapshot FROM events WHERE run_id=? ORDER BY seq",
+            (self.id,),
         )
         return [dict(row) for row in rows]
 
@@ -57,23 +60,30 @@ class Journal:
         frame: str,
         change: Change = Change(),
         detail: str = "",
+        elapsed_ms: int = 0,
+        role: str = "scripted",
+        turn: int = 0,
+        snapshot: str = "",
     ) -> None:
         """校验旧版本，防止两个恢复者同时推进同一步。"""
         async with transaction(self.db):
             cursor = await self.db.execute(
                 """UPDATE runs SET frame=?,revision=revision+1,status=?,cursor=?
-                   WHERE id=? AND revision=? AND cursor=? AND status NOT IN ('completed','failed','partial')""",
+                   WHERE id=? AND revision=? AND cursor=? AND status NOT IN ('completed','failed','partial','cancelled')""",
                 (frame, status, target, self.id, revision, node),
             )
             if cursor.rowcount != 1:
                 raise RunError("stale_checkpoint")
             await self.db.execute(
-                "INSERT INTO events(run_id,seq,node,detail) VALUES(?,?,?,?)",
-                (self.id, revision + 1, node, detail),
+                """INSERT INTO events(run_id,seq,node,detail,elapsed_ms,turn,role,snapshot)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                (self.id, revision + 1, node, detail, elapsed_ms, turn, role, snapshot),
             )
             await self._effects(node, change)
 
     async def _effects(self, node: str, item: Change) -> None:
+        if item.charge:
+            await reserve_call(self.db, self.id, item.charge)
         if node == "R05" and item.amount:
             await reserve(self.db, self.id, item.turn, item.amount)
         if item.response is not None:

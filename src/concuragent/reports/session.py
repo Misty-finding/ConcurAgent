@@ -6,9 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from concuragent.budget.ledger import usage
+from concuragent.budget.remote import account
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Receipt
 from concuragent.contracts.run import RunError
+from concuragent.observability.metrics import summarize
 from concuragent.runtime.session import run_folder
 from concuragent.storage.artifacts import get
 from concuragent.storage.db import database
@@ -37,8 +39,37 @@ async def query(
             "real_requests": 0,
             "revision": frame.snapshot,
         }
+        async with db.execute("SELECT * FROM agent_runs WHERE run_id=?", (key,)) as cur:
+            agent = await cur.fetchone()
+        if agent:
+            pool = await account(db, key)
+            demo = json.loads(row["plan"])["endpoint"] == "https://offline.invalid"
+            data.update(
+                mode="demo" if demo else "responses",
+                session=agent["session_id"],
+                budget=pool,
+                real_requests=0 if demo else pool["dispatched"],
+                answer=frame.answer,
+                review=frame.review,
+                verification=frame.verification,
+            )
+            calls = await db.execute_fetchall(
+                """SELECT request_id,turn,role,reserved,state,
+                actual,elapsed_ms FROM model_calls WHERE run_id=? ORDER BY turn""",
+                (key,),
+            )
+            data["calls"] = [dict(r) for r in calls]
+            if frame.waiting:
+                async with db.execute(
+                    "SELECT action_hash,expires FROM approvals WHERE run_id=? AND turn=?",
+                    (key, frame.turn),
+                ) as cur:
+                    approval = await cur.fetchone()
+                if approval:
+                    data["approval"] = {**dict(approval), "action": json.loads(frame.response)}
         if command == "trace":
-            return {**data, "events": await log.events()}
+            events = await log.events()
+            return {**data, "events": events, "metrics": summarize(events, data.get("calls", []))}
         rows = await db.execute_fetchall(
             "SELECT receipt FROM calls WHERE run_id=? ORDER BY turn", (key,)
         )
@@ -85,4 +116,11 @@ def render_session(data: dict[str, Any], as_json: bool) -> str:
         rows.append(f"  #{r['turn']} {r['tool']} {detail}   {r['ref'][:12]}")
     if data["error"]:
         rows.append(f"停止原因: {data['error']}")
+    if data["mode"] == "responses":
+        rows[2] = (
+            f"Token: {pool['used']} / {pool['token_limit']}，未知保留 {pool['unknown']}，在途 {pool['held']}"
+        )
+        rows.extend([data["answer"], data["review"], f"验证：{data['verification']}"])
+        if "approval" in data:
+            rows.append(json.dumps(data["approval"], ensure_ascii=False))
     return "\n".join(rows)
