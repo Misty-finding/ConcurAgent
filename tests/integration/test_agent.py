@@ -14,6 +14,8 @@ from concuragent.reports.session import query
 from concuragent.runtime.session import execute
 from concuragent.runtime.start import start_agent
 from concuragent.storage.db import database
+from evals.agent import evaluate
+from evals.faults import Interrupted, before_commit
 
 ROOT = Path(__file__).parents[2] / "examples" / "repair"
 READ = {"name": "read", "path": "calc.py"}
@@ -108,3 +110,30 @@ async def test_refuse_invalid_or_stalled(tmp_path, steps, error):
     assert data["error"] == error
     if error == "http_502":
         assert data["budget"]["unknown"] > 0
+
+
+async def test_paid_response_recovered_before_cursor_commit(tmp_path):
+    key = await start(tmp_path)
+    fx = Fixture(READ, "calc.py")
+    with before_commit("R06"), pytest.raises(Interrupted):
+        await execute(tmp_path, key, provider=fx.provider)
+    assert (await query(tmp_path, key))["budget"]["used"] == 110
+    await execute(tmp_path, key, provider=fx.provider)
+    data = await query(tmp_path, key, "trace")
+    assert data["status"] == "completed" and len(fx.sent) == 2
+    assert data["metrics"]["charged"] == 220
+    assert data["metrics"]["peak_reservation"] == max(
+        data["calls"][0]["reserved"], 110 + data["calls"][1]["reserved"]
+    )
+    assert data["metrics"]["tool_executions"] == 1
+
+
+async def test_eval_uses_real_admission(tmp_path):
+    fx = Fixture(READ, "calc.py")
+    spec = AgentSpec(model="demo", prompt="read")
+    for tokens, turns, error in [(1, 2, "token_limit"), (9000, 1, "turn_limit")]:
+        result = await evaluate(
+            ROOT, tmp_path, spec, "secret_answer", tokens=tokens, turns=turns, provider=fx.provider
+        )
+        assert not result["passed"] and result["error"] == error
+    assert len(fx.sent) == 1 and "secret_answer" not in str(fx.sent)

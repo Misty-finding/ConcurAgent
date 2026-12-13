@@ -10,6 +10,7 @@ from concuragent.budget.remote import account
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Receipt
 from concuragent.contracts.run import RunError
+from concuragent.observability.metrics import summarize
 from concuragent.runtime.session import run_folder
 from concuragent.storage.artifacts import get
 from concuragent.storage.db import database
@@ -67,7 +68,8 @@ async def query(
                 if approval:
                     data["approval"] = {**dict(approval), "action": json.loads(frame.response)}
         if command == "trace":
-            return {**data, "events": await log.events()}
+            events = await log.events()
+            return {**data, "events": events, "metrics": summarize(events, data.get("calls", []))}
         rows = await db.execute_fetchall(
             "SELECT receipt FROM calls WHERE run_id=? ORDER BY turn", (key,)
         )

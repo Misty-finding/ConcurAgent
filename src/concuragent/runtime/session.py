@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -83,6 +84,9 @@ async def _advance(
     revision = int(row["revision"])
     node = str(row["cursor"])
     while node != "END":
+        started = time.monotonic()
+        turn = frame.turn
+        role = frame.role if agent else "scripted"
         detail = f"turn={frame.turn}"
         status = "running"
         try:
@@ -99,7 +103,19 @@ async def _advance(
                 frame.resume_at = target
                 target = "R12"
                 status = "paused"
-            await log.save(revision, node, target, status, frame.model_dump_json(), change, detail)
+            await log.save(
+                revision,
+                node,
+                target,
+                status,
+                frame.model_dump_json(),
+                change,
+                detail,
+                int((time.monotonic() - started) * 1000),
+                role,
+                turn,
+                frame.snapshot,
+            )
         except (RunError, ReadError, OSError, UnicodeError) as exc:
             if isinstance(exc, RunError) and str(exc) == "stale_checkpoint":
                 raise
@@ -137,7 +153,17 @@ async def _advance(
             frame.resume_at = None
             target = "R11"
             await log.save(
-                revision, node, target, "running", frame.model_dump_json(), Change(), frame.error
+                revision,
+                node,
+                target,
+                "running",
+                frame.model_dump_json(),
+                Change(),
+                frame.error,
+                int((time.monotonic() - started) * 1000),
+                role,
+                turn,
+                frame.snapshot,
             )
         if status in {"paused", "waiting"}:
             return

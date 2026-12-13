@@ -46,7 +46,8 @@ class Journal:
 
     async def events(self) -> list[dict[str, object]]:
         rows = await self.db.execute_fetchall(
-            "SELECT seq,node,detail,created_at FROM events WHERE run_id=? ORDER BY seq", (self.id,)
+            "SELECT seq,node,detail,created_at,elapsed_ms,turn,role,snapshot FROM events WHERE run_id=? ORDER BY seq",
+            (self.id,),
         )
         return [dict(row) for row in rows]
 
@@ -59,6 +60,10 @@ class Journal:
         frame: str,
         change: Change = Change(),
         detail: str = "",
+        elapsed_ms: int = 0,
+        role: str = "scripted",
+        turn: int = 0,
+        snapshot: str = "",
     ) -> None:
         """校验旧版本，防止两个恢复者同时推进同一步。"""
         async with transaction(self.db):
@@ -70,8 +75,9 @@ class Journal:
             if cursor.rowcount != 1:
                 raise RunError("stale_checkpoint")
             await self.db.execute(
-                "INSERT INTO events(run_id,seq,node,detail) VALUES(?,?,?,?)",
-                (self.id, revision + 1, node, detail),
+                """INSERT INTO events(run_id,seq,node,detail,elapsed_ms,turn,role,snapshot)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                (self.id, revision + 1, node, detail, elapsed_ms, turn, role, snapshot),
             )
             await self._effects(node, change)
 
