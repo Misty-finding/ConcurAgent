@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Edit, Read, Receipt, Test, ToolAction
+from concuragent.contracts.plan import AgentAction, Edit, Read, Receipt, Test, ToolAction
 from concuragent.contracts.run import RunError
 from concuragent.contracts.tools import ReadRequest
 from concuragent.execution.local import run_tests
@@ -24,7 +24,7 @@ def page(text: str, start: int, lines: int) -> str:
     return "\n".join(parts[start - 1 : start - 1 + lines])
 
 
-def authorize(work: Path, action: ToolAction, frame: Frame) -> None:
+def authorize(work: Path, action: AgentAction, frame: Frame) -> None:
     if isinstance(action, (Read, Edit)):
         resolve_source(work, action.path)
     if isinstance(action, Edit):
@@ -39,7 +39,7 @@ def authorize(work: Path, action: ToolAction, frame: Frame) -> None:
         raise RunError("test_not_authorized")
 
 
-def stage(folder: Path, action: ToolAction, frame: Frame) -> None:
+def stage(folder: Path, action: AgentAction, frame: Frame) -> None:
     """T03 冻结请求和补丁预期结果。先提交本步状态，再触碰工作副本。"""
     work = folder / "work"
     if materialize(work) != frame.snapshot:

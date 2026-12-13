@@ -11,6 +11,7 @@ from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Plan
 from concuragent.contracts.run import RunError
 from concuragent.contracts.tools import ReadError
+from concuragent.execution.supervisor import supervise
 from concuragent.model.responses import Responses
 from concuragent.model.stream import Delta
 from concuragent.runtime.agent import Agent
@@ -140,6 +141,9 @@ async def _advance(
                     "review_revise",
                     "deadline",
                     "stream_interrupted",
+                    "not_reproduced",
+                    "invalid_experiment",
+                    "counter_regression_failed",
                 }
                 else "failed"
             )
@@ -189,4 +193,16 @@ async def execute(
         log = Journal(db, run_id)
         await log.load()
         with writer(folder):
-            await _advance(log, folder, stop_after, provider or Responses(), emit)
+            while True:
+                row = await log.load()
+                if row["status"] == "waiting":
+                    saved = Frame.model_validate_json(row["frame"])
+                    if saved.waiting == "job":
+                        await supervise(home, log, saved.job_id)
+                await _advance(log, folder, stop_after, provider or Responses(), emit)
+                row = await log.load()
+                if (
+                    row["status"] != "waiting"
+                    or Frame.model_validate_json(row["frame"]).waiting != "job"
+                ):
+                    return

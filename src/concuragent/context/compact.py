@@ -7,7 +7,7 @@ from typing import Any
 
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Action, Edit, Read, Recall, Test
+from concuragent.contracts.plan import Action, Edit, Experiment, Read, Recall, Test
 from concuragent.contracts.run import RunError
 from concuragent.storage.artifacts import get
 
@@ -22,9 +22,12 @@ def redact(value: str) -> str:
     )
 
 
-def schemas(repair: bool, review: bool) -> list[Json]:
+def schemas(repair: bool, review: bool, counter: bool = False) -> list[Json]:
     tools = []
     registry: dict[str, type[Action]] = {"read": Read, "recall": Recall, "edit": Edit, "test": Test}
+    if counter:
+        registry.pop("test")
+        registry["experiment"] = Experiment
     for name, model in registry.items():
         if not repair and name in {"edit", "test"} or review and name != "read":
             continue
@@ -43,7 +46,17 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
         "return a final answer with the exact path. Never repeat a completed read. "
         "recall uses a prior turn number. Answer in the user's language."
     )
-    if spec.goal == "repair":
+    if spec.counter:
+        instructions += (
+            " Java counter task. Read CounterService.java. Call experiment(hypothesis) "
+            "to test the shared counter using 24 increments, 8 workers, serial and outer-lock "
+            "controls, natural scheduling and three bounded afterRead perturbations. "
+            "Rows are mode, seed, completed, final. If violated, apply one precise edit to "
+            "CounterService.java preserving the CounterProbe.afterRead() test hook, then call "
+            "experiment again. Only report a fix after a passing retest. Do not repeat a pass. "
+            "If not reproduced or invalid, report limitations without patching."
+        )
+    elif spec.goal == "repair":
         instructions += (
             " First reproduce via test(expected='fail'), read before edit(old,new), "
             "then run test(expected='pass'). Do not edit tests."
@@ -74,11 +87,19 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
         if r == frame.history[-1] or (r.tool == "read" and r.after == frame.snapshot):
             info["body"] = redact(get(folder / "objects", r.ref))
             needed.append(info)
-        elif r.tool == "test":
+        elif r.tool in {"test", "experiment"}:
             needed.append({**info, "summary": redact(r.preview)})
         else:
             old.append({**info, "summary": redact(r.preview)})
     state["evidence"] = needed
+    if spec.counter and review:
+        state["current_source"] = (folder / "work" / "CounterService.java").read_text(
+            encoding="utf-8-sig"
+        )
+        state["diffs"] = [
+            redact(get(folder / "objects", r.ref)) for r in frame.history if r.tool == "edit"
+        ]
+        instructions += " Compare before/after observations with the current CounterService.java and diff. Require a substantive synchronization fix and the same test hook."
     pairs: list[Json] = []
     if frame.last_call and frame.history and not frame.auto_test:
         args = json.loads(frame.last_call)
@@ -107,7 +128,7 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
             "store": False,
             "max_output_tokens": spec.max_output,
             "parallel_tool_calls": False,
-            "tools": schemas(spec.goal == "repair", review),
+            "tools": schemas(spec.goal == "repair", review, bool(spec.counter)),
         }
         raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
         if len(raw) + 512 + spec.max_output <= limit:

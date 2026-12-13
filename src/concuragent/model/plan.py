@@ -3,10 +3,11 @@
 from pydantic import TypeAdapter
 
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Plan, ToolAction
+from concuragent.contracts.plan import AgentAction, Plan, ToolAction
 from concuragent.contracts.run import RunError
 
 ACTION = TypeAdapter(ToolAction)
+AGENT_ACTION = TypeAdapter(AgentAction)
 
 
 def packet_cost(plan: Plan, frame: Frame) -> int:

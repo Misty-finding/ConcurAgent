@@ -101,7 +101,9 @@ class ConcurApp(App[None]):
         pending = data.get("approval", {}).get("action_hash", "")
         if data["status"] != self.last or pending and self.ticket != pending:
             self.last = data["status"]
-            if self.last == "waiting":
+            if self.last == "waiting" and data.get("waiting") == "job":
+                self.say("实验执行中 · " + data["jobs"][-1]["id"])
+            elif self.last == "waiting":
                 ticket = data["approval"]
                 self.ticket = ticket["action_hash"]
                 self.say(

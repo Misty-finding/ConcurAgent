@@ -17,6 +17,7 @@ class AgentSpec(Action):
     window: int = Field(default=32000, ge=2048, le=256000)
     seconds: int = Field(default=600, ge=1, le=3600)
     review: bool = False
+    counter: Literal["local", "docker"] | None = None
     session: str = Field(default="", max_length=64, pattern="^[a-zA-Z0-9_-]*$")
 
     @field_validator("endpoint")

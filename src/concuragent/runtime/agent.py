@@ -6,14 +6,15 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from concuragent.app.bindings import counter
 from concuragent.budget.remote import Charge, Request, account
 from concuragent.context.compact import build
 from concuragent.contracts.agent import AgentSpec, Reply
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Edit, Test
+from concuragent.contracts.plan import Edit, Experiment, Test
 from concuragent.contracts.run import RunError
 from concuragent.memory.facts import recall
-from concuragent.model.plan import ACTION
+from concuragent.model.plan import AGENT_ACTION as ACTION
 from concuragent.model.responses import Responses
 from concuragent.model.stream import Delta
 from concuragent.policy.approvals import require
@@ -91,6 +92,14 @@ class Agent:
             return self.retry(frame, "invalid_tool_arguments")
         if frame.role == "review" and action.tool != "read":
             raise RunError("review_read_only")
+        if isinstance(action, Experiment) and not self.spec.counter:
+            raise RunError("experiment_disabled")
+        if self.spec.counter and (
+            isinstance(action, Test)
+            or isinstance(action, Edit)
+            and action.path != "CounterService.java"
+        ):
+            raise RunError("outside_counter_scope")
         if self.spec.goal == "inspect" and action.tool in {"edit", "test"}:
             raise RunError("inspect_read_only")
         frame.feedback = ""
@@ -166,7 +175,7 @@ class Agent:
             case "R10":
                 return ("V01" if f.auto_test else self.next_turn(f)), empty
             case "V01":
-                f.verification = assess(self.spec, f)
+                f.verification = counter.assess(f) if self.spec.counter else assess(self.spec, f)
                 if f.verification == "missing_citation":
                     return self.retry(f, "missing_citation"), empty
                 if f.verification == "retest" and not f.check_requested:
@@ -176,7 +185,11 @@ class Agent:
                 return ("V03" if self.spec.review else "V04"), empty
             case "V02":
                 f.check_requested = f.auto_test = True
-                f.response = Test().model_dump_json()
+                f.response = (
+                    Experiment(hypothesis="Repeat original contract on the patch")
+                    if self.spec.counter
+                    else Test()
+                ).model_dump_json()
                 return "T01", empty
             case "V03":
                 f.role = "review"
@@ -197,6 +210,8 @@ class Agent:
                     raise RunError("stale_workspace")
                 return "END", empty
             case "R12":
+                if f.waiting == "job":
+                    return "T05", await counter.collect(self.log, f, self.folder)
                 f.waiting = ""
                 target, f.resume_at = f.resume_at, None
                 if not target:
@@ -204,9 +219,22 @@ class Agent:
                 return target, empty
 
         action = ACTION.validate_json(f.response)
+        if self.spec.counter and node == "T01":
+            if isinstance(action, Experiment) and not any(
+                r.tool == "read" and r.path == "CounterService.java" for r in f.history
+            ):
+                raise RunError("read_before_trial")
+            if isinstance(action, Edit) and not any(
+                r.tool == "experiment" and r.exit_code == 1 and r.after == f.origin
+                for r in f.history
+            ):
+                raise RunError("reproduce_before_edit")
+        if self.spec.counter and isinstance(action, Experiment) and node == "T04":
+            await counter.submit(self.log, f, self.spec.counter)
+            return "R12", empty
         if node in {"T02", "T03", "T04"}:
             restricted = (isinstance(action, Edit) and not f.allow_edit) or (
-                isinstance(action, Test) and not f.allow_test
+                isinstance(action, (Test, Experiment)) and not f.allow_test
             )
             if restricted:
                 identity = digest(f"{key}:{turn}:{f.snapshot}:{f.response}".encode())
