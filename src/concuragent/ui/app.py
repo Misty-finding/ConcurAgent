@@ -98,7 +98,8 @@ class ConcurApp(App[None]):
         )
         self.query_one("#delta", Static).update(data["worker_error"] or data["delta"])
 
-        if data["status"] != self.last:
+        pending = data.get("approval", {}).get("action_hash", "")
+        if data["status"] != self.last or pending and self.ticket != pending:
             self.last = data["status"]
             if self.last == "waiting":
                 ticket = data["approval"]
@@ -108,7 +109,11 @@ class ConcurApp(App[None]):
                     + json.dumps(ticket["action"], ensure_ascii=False)
                 )
             elif self.last != "running":
-                self.say(data["answer"] or data["error"] or self.last)
+                self.ticket = ""
+                if data["answer"]:
+                    self.say(data["answer"])
+                if data["error"]:
+                    self.say(f"{self.last}: {data['error']}")
                 self.say("验证: " + data["verification"] + "  " + data["review"])
 
     def select_run(self, key: str) -> None:

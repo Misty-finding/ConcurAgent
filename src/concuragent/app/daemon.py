@@ -116,6 +116,9 @@ class Core:
                 return await JobStore(db).inspect(key, p["job_id"])
         if method == "approval.resolve":
             await approve(self.home, key, p["action_hash"], p["decision"])
+            previous = self.pending.get(key)
+            if previous is not None:
+                await asyncio.shield(previous)
             self.launch(key)
             return {"submitted": True}
         if method == "run.resume":

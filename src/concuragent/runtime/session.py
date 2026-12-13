@@ -120,6 +120,8 @@ async def _advance(
             if isinstance(exc, RunError) and str(exc) == "stale_checkpoint":
                 raise
             frame.error = str(exc) if isinstance(exc, (ReadError, RunError)) else "file_error"
+            if frame.error in {"stale_workspace", "review_revise", "test_suite_changed"}:
+                frame.verification = "stale" if frame.error == "stale_workspace" else "rejected"
             frame.outcome = (
                 "partial"
                 if frame.error

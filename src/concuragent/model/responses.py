@@ -16,6 +16,8 @@ class Responses:
     transport: httpx.AsyncBaseTransport | None = None
 
     def headers(self, spec: AgentSpec) -> dict[str, str]:
+        if self.transport is None and spec.endpoint == "https://offline.invalid":
+            raise RunError("demo_requires_offline_provider")
         if self.transport is not None or urlsplit(spec.endpoint).hostname in {
             "localhost",
             "127.0.0.1",
