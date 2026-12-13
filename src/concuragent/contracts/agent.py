@@ -41,6 +41,7 @@ class AgentSpec(Action):
 
 
 class Reply(Action):
+    call_id: str = ""
     text: str = ""
     name: str = ""
     arguments: str = ""

@@ -38,5 +38,7 @@ class Frame(BaseModel):
     stalls: int = 0
     waiting: str = ""
     auto_test: bool = False
-    tool_turn: int = 0
+    call_id: str = ""
+    last_call: str = ""
+    last_call_id: str = ""
     review_start: int = 0

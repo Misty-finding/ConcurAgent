@@ -90,6 +90,7 @@ class Agent:
         if self.spec.goal == "inspect" and action.tool in {"edit", "test"}:
             raise RunError("inspect_read_only")
         frame.feedback = ""
+        frame.call_id = reply.call_id or f"call_{frame.turn}"
         frame.response = action.model_dump_json()
         return "T01"
 
@@ -154,6 +155,9 @@ class Agent:
                 f.stalls = f.stalls + 1 if repeated else 0
                 f.snapshot = r.after
                 f.history.append(r)
+                if not f.auto_test:
+                    f.last_call = f.response
+                    f.last_call_id = f.call_id
                 f.pending = None
                 if r.tool == "edit":
                     f.verification = "stale"
@@ -175,6 +179,7 @@ class Agent:
                 return "T01", empty
             case "V03":
                 f.role = "review"
+                f.last_call = f.last_call_id = ""
                 f.review_start = len(f.history)
                 f.feedback = ""
                 return self.next_turn(f), empty

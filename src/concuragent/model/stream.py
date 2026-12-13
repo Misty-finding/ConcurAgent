@@ -30,6 +30,7 @@ def normalize(body: dict[str, Any]) -> Reply:
         error = "empty_response"
     call = calls[0] if calls else {}
     return Reply(
+        call_id=call.get("call_id", ""),
         response_id=body.get("id", ""),
         text=text,
         name=call.get("name", ""),

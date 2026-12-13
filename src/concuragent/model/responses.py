@@ -22,6 +22,10 @@ class Responses:
             "::1",
         }:
             return {}
+        if spec.endpoint != os.getenv("CONCURAGENT_BASE_URL", "https://api.openai.com/v1").rstrip(
+            "/"
+        ):
+            raise RunError("endpoint_not_authorized")
         key = os.getenv("CONCURAGENT_API_KEY")
         if not key:
             raise RunError("missing_api_key")
