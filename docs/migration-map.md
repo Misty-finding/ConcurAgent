@@ -1,0 +1,18 @@
+# 迁移边界与离线基线
+
+首版在新仓独立实现，只迁移行为约定。运行与构建均不读取旧仓、旧会话、模型凭据或用户历史。以下是后续迁移索引，不表示模块已经移植。
+
+| 参考实现 | 新项目落点 | 保留的行为 |
+|---|---|---|
+| JarvisAgent: core/runner.py、core/loop.py | app/bootstrap、runtime/engine | 单一装配入口，动作按序回填 |
+| JarvisAgent: core/tools/invocation.py | policy/paths、tools/read | 工具读取有范围、大小和来源 |
+| JarvisAgent: core/verification/evidence.py | contracts/tools、reports/render | 结论绑定原始观测与文件版本 |
+| ConcurFlow: runtime/loop.py、storage/journal.py | 后续持久化阶段 | 保存响应与动作游标，恢复不重发已提交调用 |
+| ConcurFlow: storage/budget.py | 后续预算阶段 | 原子预留、结算、未知用量独立记录 |
+| ConcurFlow: cct、sandbox、rapid | 后续领域实验 | 动态验收分开记录业务断言与轨迹质量 |
+
+## 回归基准
+
+- 只读：给定 UTF-8 小型源码，核对展示的原文、行号和文件摘要。越出授权路径、不可读的文件、无依据的回答必须失败。
+- 预算：历史规划预留 18,434、结算 4,549；审核预留 21,913。可用总额若为 25,019，审核前应差 1,443。该算例用于之后的本地账本测试，不代表新模型成本。
+- 并发：后续在隔离环境用 8 个线程执行 24 次有效递增，分开记录请求成功数和真实终值。受控缺陷版、修复版和环境失败分别评分。
