@@ -1,0 +1,10 @@
+CREATE TABLE runs (
+    id TEXT PRIMARY KEY,
+    root TEXT NOT NULL,
+    plan TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    cursor TEXT NOT NULL,
+    frame TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
