@@ -24,6 +24,8 @@ def check_goal(plan: Plan, frame: Frame) -> bool:
             raise RunError("unverified_patch")
         if failed[0].tests_run != tests[-1].tests_run:
             raise RunError("test_count_changed")
+        if not failed[0].suite or failed[0].suite != tests[-1].suite:
+            raise RunError("test_suite_changed")
     elif not any(r.tool == "read" for r in frame.history):
         raise RunError("missing_evidence")
     return True

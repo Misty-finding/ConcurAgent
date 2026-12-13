@@ -14,7 +14,7 @@ SAMPLE = Path(__file__).resolve().parents[2] / "examples" / "repair"
 def test_real_failure_then_fix_in_fresh_copy(tmp_path: Path) -> None:
     work = tmp_path / "work"
     rev = materialize(SAMPLE, work)
-    status, count, log = run_tests(work, rev)
+    status, count, log, _ = run_tests(work, rev)
     assert (status, count) == (1, 2)
     assert "test_negative" in log
     action = Edit(path="calc.py", old="return -1", new="return 0")

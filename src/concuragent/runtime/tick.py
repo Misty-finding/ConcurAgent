@@ -59,6 +59,9 @@ async def tick(node: str, frame: Frame, plan: Plan, folder: Path) -> tuple[str, 
             frame.response = frame.patch_ref = frame.expected_after = frame.action_hash = ""
             return "R03", change
         case "R11":
+            if frame.outcome == "completed":
+                if await asyncio.to_thread(materialize, work) != frame.snapshot:
+                    raise RunError("stale_workspace")
             return "END", change
         case "R12":
             if frame.resume_at is None:

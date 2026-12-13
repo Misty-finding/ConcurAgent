@@ -86,6 +86,8 @@ async def _advance(log: Journal, folder: Path, stop_after: str | None) -> None:
                 }
                 else "failed"
             )
+            status = "running"
+            frame.resume_at = None
             target = "R11"
             await log.save(
                 revision, node, target, "running", frame.model_dump_json(), Change(), frame.error

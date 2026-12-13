@@ -58,4 +58,5 @@ class Receipt(Action):
     end: int | None = None
     exit_code: int | None = None
     tests_run: int | None = None
+    suite: str | None = None
     passed: bool | None = None

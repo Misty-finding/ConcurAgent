@@ -77,9 +77,9 @@ def _test_once(folder: Path, frame: Frame, action: Test) -> Receipt:
             os.fsync(stream.fileno())
     except FileExistsError as exc:
         raise RunError("unknown_test_effect") from exc
-    code, count, log = run_tests(folder / "work", frame.snapshot)
+    code, count, log, suite = run_tests(folder / "work", frame.snapshot)
     receipt = record(folder, frame, action, log).model_copy(
-        update={"exit_code": code, "tests_run": count, "passed": code == 0}
+        update={"exit_code": code, "tests_run": count, "passed": code == 0, "suite": suite}
     )
     publish(saved, receipt.model_dump_json().encode())
     return receipt

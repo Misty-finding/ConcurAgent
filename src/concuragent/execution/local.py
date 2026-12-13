@@ -29,7 +29,7 @@ def _stop(proc: subprocess.Popen[bytes]) -> None:
     proc.wait()
 
 
-def run_tests(work: Path, revision: str, timeout: float = 30) -> tuple[int, int, str]:
+def run_tests(work: Path, revision: str, timeout: float = 30) -> tuple[int, int, str, str]:
     """每次从同一提测快照生成临时目录，测试中的写入不回到待修改副本。"""
     runner = Path(__file__).with_name("unittest_runner.py").resolve()
     with TemporaryDirectory(prefix="concuragent-") as temporary:
@@ -64,4 +64,4 @@ def run_tests(work: Path, revision: str, timeout: float = 30) -> tuple[int, int,
         data = json.loads(summary.read_text(encoding="utf-8"))
         if code != data["code"]:
             raise RunError("test_receipt_mismatch")
-        return code, int(data["count"]), raw.decode("utf-8", errors="replace")
+        return code, int(data["count"]), raw.decode("utf-8", errors="replace"), str(data["suite"])

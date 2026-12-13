@@ -13,7 +13,9 @@ from concuragent.workspace.copy import materialize
 def prepare(work: Path, action: Edit) -> tuple[Path, bytes, str]:
     """仅允许事先读过的源码做唯一锚点替换，保留原有 BOM 和换行。"""
     path = resolve_source(work, action.path)
-    if path.name.startswith("test") or "tests" in path.relative_to(work).parts:
+    if path.name.lower().startswith("test") or any(
+        name.lower() == "tests" for name in path.relative_to(work).parts
+    ):
         raise RunError("protected_test")
     raw = path.read_bytes()
     before = raw.decode("utf-8-sig")
