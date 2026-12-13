@@ -23,3 +23,16 @@ class Frame(BaseModel):
     expected_after: str = ""
     patch_ref: str = ""
     packet_units: int = 0
+    role: str = "agent"
+    files: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    prior: list[str] = Field(default_factory=list)
+    feedback: str = ""
+    packet_ref: str = ""
+    answer: str = ""
+    review: str = ""
+    verification: str = "unverified"
+    correction_used: bool = False
+    check_requested: bool = False
+    approved_hash: str = ""
+    stalls: int = 0
