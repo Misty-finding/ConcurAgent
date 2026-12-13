@@ -86,6 +86,10 @@ class Request:
                 return Reply.model_validate_json(row["reply"])
             if row["state"] != "reserved":
                 raise RunError("usage_unknown")
+            if await self.db.execute_fetchall(
+                "SELECT 1 FROM agent_runs WHERE run_id=? AND cancel=1", (self.run,)
+            ):
+                raise RunError("cancelled")
             await self.db.execute(
                 "UPDATE model_calls SET state='sent' WHERE run_id=? AND turn=?",
                 (self.run, self.turn),

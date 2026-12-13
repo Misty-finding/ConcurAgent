@@ -17,6 +17,7 @@ from concuragent.model.plan import ACTION
 from concuragent.model.responses import Responses
 from concuragent.model.stream import Delta
 from concuragent.policy.approvals import require
+from concuragent.runtime.cancel import check_cancel, interruptible
 from concuragent.runtime.tick import tool_tick
 from concuragent.storage.artifacts import digest, get, put
 from concuragent.storage.journal import Change, Journal
@@ -42,8 +43,11 @@ class Agent:
             start = time.monotonic()
             try:
                 async with asyncio.timeout(max(0, self.deadline - time.time())):
-                    reply = await self.provider.send(
-                        self.spec, payload, f"{self.log.id}-{frame.turn}", self.emit
+                    reply = await interruptible(
+                        self.log,
+                        self.provider.send(
+                            self.spec, payload, f"{self.log.id}-{frame.turn}", self.emit
+                        ),
                     )
             except (RunError, TimeoutError, asyncio.CancelledError):
                 await ticket.finish(None, int((time.monotonic() - start) * 1000))
@@ -99,10 +103,7 @@ class Agent:
         turn = f.turn
         empty = Change(turn)
         if node != "R11":
-            async with db.execute("SELECT cancel FROM agent_runs WHERE run_id=?", (key,)) as cur:
-                row = await cur.fetchone()
-            if row and row[0]:
-                raise RunError("cancelled")
+            await check_cancel(self.log)
             if time.time() > self.deadline:
                 raise RunError("deadline")
         work = self.folder / "work"

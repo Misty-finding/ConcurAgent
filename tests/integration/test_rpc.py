@@ -2,11 +2,13 @@ import asyncio
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from concuragent.app.daemon import Core
 from concuragent.contracts.run import RunError
 from concuragent.model.demo import offline
+from concuragent.model.responses import Responses
 from concuragent.transport.rpc import LIMIT, Client, Server, encode
 
 ROOT = Path(__file__).parents[2] / "examples/mini"
@@ -45,3 +47,31 @@ async def test_reconnect_and_cursor(tmp_path):
 def test_frame_limit():
     with pytest.raises(RunError, match="frame_limit"):
         encode({"x": "a" * LIMIT})
+
+
+async def test_cancel_in_flight(tmp_path):
+    started = asyncio.Event()
+
+    async def slow(req):
+        started.set()
+        await asyncio.Event().wait()
+
+    core = Core(
+        tmp_path,
+        ROOT,
+        "demo",
+        "https://example.org/v1",
+        12000,
+        4,
+        Responses(httpx.MockTransport(slow)),
+    )
+    async with Server(tmp_path, core.dispatch):
+        client = Client(tmp_path)
+        task = await client.call("run.start", prompt="sample", client_key="cancel")
+        key = task["run_id"]
+        await asyncio.wait_for(started.wait(), 5)
+        await client.call("run.cancel", run_id=key)
+        await asyncio.wait_for(asyncio.gather(*core.pending.values()), 5)
+        state = await client.call("budget.get", run_id=key)
+        assert state["status"] == "cancelled"
+        assert state["budget"]["unknown"] > 0 and state["budget"]["dispatched"] == 1
