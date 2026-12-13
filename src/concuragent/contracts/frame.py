@@ -36,3 +36,7 @@ class Frame(BaseModel):
     check_requested: bool = False
     approved_hash: str = ""
     stalls: int = 0
+    waiting: str = ""
+    auto_test: bool = False
+    tool_turn: int = 0
+    review_start: int = 0

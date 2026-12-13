@@ -64,7 +64,7 @@ class Journal:
         async with transaction(self.db):
             cursor = await self.db.execute(
                 """UPDATE runs SET frame=?,revision=revision+1,status=?,cursor=?
-                   WHERE id=? AND revision=? AND cursor=? AND status NOT IN ('completed','failed','partial')""",
+                   WHERE id=? AND revision=? AND cursor=? AND status NOT IN ('completed','failed','partial','cancelled')""",
                 (frame, status, target, self.id, revision, node),
             )
             if cursor.rowcount != 1:

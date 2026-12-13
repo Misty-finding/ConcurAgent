@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from concuragent.budget.ledger import usage
+from concuragent.budget.remote import account
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Receipt
 from concuragent.contracts.run import RunError
@@ -37,6 +38,33 @@ async def query(
             "real_requests": 0,
             "revision": frame.snapshot,
         }
+        async with db.execute("SELECT * FROM agent_runs WHERE run_id=?", (key,)) as cur:
+            agent = await cur.fetchone()
+        if agent:
+            pool = await account(db, key)
+            data.update(
+                mode="responses",
+                session=agent["session_id"],
+                budget=pool,
+                real_requests=pool["dispatched"],
+                answer=frame.answer,
+                review=frame.review,
+                verification=frame.verification,
+            )
+            calls = await db.execute_fetchall(
+                """SELECT request_id,turn,role,reserved,state,
+                actual,elapsed_ms FROM model_calls WHERE run_id=? ORDER BY turn""",
+                (key,),
+            )
+            data["calls"] = [dict(r) for r in calls]
+            if frame.waiting:
+                async with db.execute(
+                    "SELECT action_hash,expires FROM approvals WHERE run_id=? AND turn=?",
+                    (key, frame.turn),
+                ) as cur:
+                    approval = await cur.fetchone()
+                if approval:
+                    data["approval"] = {**dict(approval), "action": json.loads(frame.response)}
         if command == "trace":
             return {**data, "events": await log.events()}
         rows = await db.execute_fetchall(
@@ -85,4 +113,11 @@ def render_session(data: dict[str, Any], as_json: bool) -> str:
         rows.append(f"  #{r['turn']} {r['tool']} {detail}   {r['ref'][:12]}")
     if data["error"]:
         rows.append(f"停止原因: {data['error']}")
+    if data["mode"] == "responses":
+        rows[2] = (
+            f"Token: {pool['used']} / {pool['token_limit']}，未知保留 {pool['unknown']}，在途 {pool['held']}"
+        )
+        rows.extend([data["answer"], data["review"], f"验证：{data['verification']}"])
+        if "approval" in data:
+            rows.append(json.dumps(data["approval"], ensure_ascii=False))
     return "\n".join(rows)

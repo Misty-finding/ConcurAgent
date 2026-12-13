@@ -28,14 +28,14 @@ def authorize(work: Path, action: ToolAction, frame: Frame) -> None:
     if isinstance(action, (Read, Edit)):
         resolve_source(work, action.path)
     if isinstance(action, Edit):
-        if not frame.allow_edit:
+        if not frame.allow_edit and not frame.approved_hash:
             raise RunError("edit_not_authorized")
         if not any(
             r.tool == "read" and r.path == action.path and r.after == frame.snapshot
             for r in frame.history
         ):
             raise RunError("read_before_edit")
-    if isinstance(action, Test) and not frame.allow_test:
+    if isinstance(action, Test) and not frame.allow_test and not frame.approved_hash:
         raise RunError("test_not_authorized")
 
 

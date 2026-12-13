@@ -5,10 +5,14 @@ import re
 from pathlib import Path
 from uuid import uuid4
 
+from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Plan
 from concuragent.contracts.run import RunError
 from concuragent.contracts.tools import ReadError
+from concuragent.model.responses import Responses
+from concuragent.model.stream import Delta
+from concuragent.runtime.agent import Agent
 from concuragent.runtime.tick import tick
 from concuragent.storage.db import database
 from concuragent.storage.journal import Change, Journal
@@ -16,7 +20,7 @@ from concuragent.storage.lock import writer
 from concuragent.workspace.copy import materialize
 
 NODES = {f"R{i:02}" for i in range(1, 13)} | {f"T{i:02}" for i in range(1, 7)}
-TERMINAL = {"completed", "failed", "partial"}
+TERMINAL = {"completed", "failed", "partial", "cancelled"}
 
 
 def run_folder(home: Path, run_id: str) -> Path:
@@ -49,11 +53,32 @@ async def create_run(
     return run_id
 
 
-async def _advance(log: Journal, folder: Path, stop_after: str | None) -> None:
+async def _advance(
+    log: Journal, folder: Path, stop_after: str | None, provider: Responses, emit: Delta
+) -> None:
     row = await log.load()
     if row["status"] in TERMINAL:
         return
-    plan = Plan.model_validate_json(row["plan"])
+    async with log.db.execute(
+        """SELECT a.*,s.project FROM agent_runs a JOIN sessions s
+                        ON s.id=a.session_id WHERE run_id=?""",
+        (log.id,),
+    ) as cur:
+        meta = await cur.fetchone()
+    agent = (
+        Agent(
+            log,
+            AgentSpec.model_validate_json(row["plan"]),
+            folder,
+            provider,
+            emit,
+            meta["project"],
+            meta["deadline"],
+        )
+        if meta
+        else None
+    )
+    plan = None if agent else Plan.model_validate_json(row["plan"])
     frame = Frame.model_validate_json(row["frame"])
     revision = int(row["revision"])
     node = str(row["cursor"])
@@ -61,10 +86,16 @@ async def _advance(log: Journal, folder: Path, stop_after: str | None) -> None:
         detail = f"turn={frame.turn}"
         status = "running"
         try:
-            target, change = await tick(node, frame, plan, folder)
+            if agent:
+                target, change = await agent.step(node, frame)
+            else:
+                assert plan is not None
+                target, change = await tick(node, frame, plan, folder)
+            if frame.waiting:
+                status = "waiting"
             if node == "R11":
                 status = frame.outcome
-            elif node == stop_after:
+            elif node == stop_after and not frame.waiting:
                 frame.resume_at = target
                 target = "R12"
                 status = "paused"
@@ -83,22 +114,45 @@ async def _advance(log: Journal, folder: Path, stop_after: str | None) -> None:
                     "unknown_test_effect",
                     "unknown_edit_effect",
                     "test_timeout",
+                    "usage_unknown",
+                    "usage_overrun",
+                    "no_progress",
+                    "context_limit",
+                    "missing_failure_or_patch",
+                    "review_revise",
+                    "deadline",
+                    "stream_interrupted",
                 }
                 else "failed"
             )
             status = "running"
+            if agent and frame.error == "cancelled":
+                frame.outcome = "cancelled"
+            if agent and node == "R06":
+                await log.db.execute(
+                    "UPDATE model_calls SET state='released' WHERE run_id=? AND state='reserved'",
+                    (log.id,),
+                )
+            frame.waiting = ""
             frame.resume_at = None
             target = "R11"
             await log.save(
                 revision, node, target, "running", frame.model_dump_json(), Change(), frame.error
             )
-        if status == "paused":
+        if status in {"paused", "waiting"}:
             return
         revision += 1
         node = target
 
 
-async def execute(home: Path, run_id: str, stop_after: str | None = None) -> None:
+async def execute(
+    home: Path,
+    run_id: str,
+    stop_after: str | None = None,
+    *,
+    provider: Responses | None = None,
+    emit: Delta = lambda _text: None,
+) -> None:
     """恢复上次保存的后继节点；已结束的任务只读返回。"""
     folder = run_folder(home, run_id)
     if stop_after is not None and stop_after not in NODES - {"R11", "R12"}:
@@ -107,4 +161,4 @@ async def execute(home: Path, run_id: str, stop_after: str | None = None) -> Non
         log = Journal(db, run_id)
         await log.load()
         with writer(folder):
-            await _advance(log, folder, stop_after)
+            await _advance(log, folder, stop_after, provider or Responses(), emit)
