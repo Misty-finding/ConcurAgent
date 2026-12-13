@@ -6,6 +6,7 @@ from pathlib import Path
 import aiosqlite
 
 from concuragent.budget.ledger import reserve
+from concuragent.budget.remote import Charge, reserve_call
 from concuragent.contracts.run import RunError
 from concuragent.storage.db import transaction
 
@@ -20,6 +21,7 @@ class Change:
     receipt: str | None = None
     action_hash: str = ""
     artifact: tuple[str, int] | None = None
+    charge: Charge | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +76,8 @@ class Journal:
             await self._effects(node, change)
 
     async def _effects(self, node: str, item: Change) -> None:
+        if item.charge:
+            await reserve_call(self.db, self.id, item.charge)
         if node == "R05" and item.amount:
             await reserve(self.db, self.id, item.turn, item.amount)
         if item.response is not None:
