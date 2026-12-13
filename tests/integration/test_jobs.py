@@ -33,3 +33,27 @@ async def test_late_worker_and_early_completion(tmp_path):
         assert (await jobs.inspect("run", other))["state"] == "cancelled"
         with pytest.raises(RunError, match="unknown_job"):
             await jobs.inspect("different", other)
+
+
+async def test_renewal_fences_old_workers_and_rollback_preserves_wakeup(tmp_path):
+    async with database(tmp_path) as db:
+        await Journal(db, "run").create(tmp_path, "{}", "{}", 0, 0)
+        jobs = JobStore(db)
+        job = await jobs.submit("run", "1", "plan", "v1")
+        with pytest.raises(RunError, match="invalid_lease"):
+            await jobs.claim(job, "", 1, 0)
+        lease = await jobs.claim(job, "a", 1, 5)
+        await jobs.renew(lease, 4, 8)
+        with pytest.raises(RunError, match="job_unavailable"):
+            await jobs.claim(job, "b", 7, 10)
+        await jobs.complete(lease, 8, "result")
+        with pytest.raises(RunError, match="stale_lease"):
+            await jobs.renew(lease, 9, 5)
+        with pytest.raises(RunError, match="transaction_required"):
+            await jobs.consume("run", job)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            async with transaction(db):
+                assert await jobs.consume("run", job)
+                raise RuntimeError("interrupted")
+        async with transaction(db):
+            assert await jobs.consume("run", job)
