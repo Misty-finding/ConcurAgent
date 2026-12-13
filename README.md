@@ -1,6 +1,6 @@
 # ConcurAgent
 
-面向代码分析与并发验证的本地 Agent。当前从离线只读任务开始。
+面向代码分析与并发验证的本地 Agent。P1 支持固定计划驱动的本地读写、测试和跨进程恢复，尚未接入真实模型或 JVM 实验。
 
 ## 开发环境
 
@@ -13,7 +13,38 @@ uv run --locked concuragent doctor
 
 基础环境不需要模型密钥、JDK 或 Docker。新增依赖用 `uv add`，开发依赖用 `uv add --dev`，同步提交 `pyproject.toml` 和 `uv.lock`。
 
-## 试跑一次离线任务
+## P0：复算冻结基线
+
+```powershell
+uv run --locked python -m evals.baseline
+```
+
+在源码仓库运行。预期规划 18,434、审核准入峰值 26,462、分析 24,011、三次实耗合计 13,152。把旧余额 25,019 代入，审核会差 1,443。输入、有效范围和历史来源见[迁移清单](docs/migration-map.md)。
+
+## P1：现场演示读、改、测、回查和恢复
+
+在仓库根目录运行。示例仅使用受信的 [Python 小项目](examples/repair) 和[固定动作计划](examples/repair.json)。计划没有授权能力；这里显式允许修改独立副本和运行样例的本地 unittest。测试是真实的 Python 进程，副本隔离文件变更，但不提供系统沙箱，请只运行自己信任的源码和计划。
+
+```powershell
+$demoRun = uv run --locked concuragent run examples/repair.json --root examples/repair --allow-edit --allow-test --pause-after R07 --json | ConvertFrom-Json
+$demoRun.run_id
+uv run --locked concuragent status $demoRun.run_id
+uv run --locked concuragent resume $demoRun.run_id
+uv run --locked concuragent evidence $demoRun.run_id 2 --lines 6
+uv run --locked concuragent evidence $demoRun.run_id 3
+uv run --locked concuragent trace $demoRun.run_id
+```
+
+R07 已提交响应，状态为 paused、下一步 R08。恢复后 6 轮分别是：读 calc.py → 2 项中 1 项失败 → 生成补丁 → 同一组 2 项全部通过 → 回看旧日志 → 再读修改后的源码。#2 是失败日志，#3 是差异，#4 是复测日志，#6 是副本源码。原目录不变。回查也支持 JSON 结果中完整的 ref 摘要。
+
+- 不需要暂停就去掉 `--pause-after R07`；也可在 T04 后暂停。通过 `concuragent runs` 找回最近的运行 ID。终态的 resume 只返回已封存结果。
+- `--state-dir` 指定工作区外的可信状态目录，每条命令应使用同一个目录。默认 Windows 为 `%LOCALAPPDATA%\ConcurAgent`，其他平台使用 XDG_STATE_HOME 或 ~/.local/state 下的 ConcurAgent。SQLite、工作副本和工件留在本机。
+- `--tokens` 是离线模拟单位上限（脚本输入、上一步预览与输出的 UTF-8 字节），不是模型分词或实际费用；`--turns` 限制已预留的轮次。超额封存 partial。没有模型凭据、没有外发、没有自动扩大预算。
+- `run` 与 `resume` 完成或主动暂停退出 0，失败或部分完成退出 1。status、trace、evidence 只查询，不推进任务；状态目录丢失不能重建历史。
+
+[自定义计划与运行限制](docs/offline.md) · [可运行的修复计划](examples/repair.json)
+
+## 单次只读预览（不保留状态）
 
 ```powershell
 uv run --locked concuragent read examples/mini/calc.py --start 3 --end 4
@@ -30,10 +61,10 @@ uv run --locked concuragent read calc.py --root examples/mini --json
 
 ```powershell
 uv run --locked python scripts/check_size.py
-uv run --locked ruff check src tests scripts examples
-uv run --locked black --check src tests scripts examples
-uv run --locked mypy src scripts
-uv run --locked pytest -m "not docker and not jvm and not live"
+uv run --locked ruff check src tests scripts evals examples
+uv run --locked black --check src tests scripts evals examples
+uv run --locked mypy src scripts evals
+uv run --locked pytest -m "not docker and not jvm and not live" --cov --cov-fail-under=90.01
 uv build
 ```
 
