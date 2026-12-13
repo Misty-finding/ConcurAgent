@@ -92,8 +92,9 @@ class ConcurApp(App[None]):
             )
             self.seq = event["seq"]
         budget = data["budget"]
+        stage = data["jobs"][-1]["stage"] if data.get("waiting") == "job" else None
         self.query_one("#budget", Static).update(
-            f"{data['status']} · {data['next']}\n用量 {budget['used']} / {budget['token_limit']}\n"
+            f"{data['status']} · {stage or data['next']}\n用量 {budget['used']} / {budget['token_limit']}\n"
             f"在途 {budget['held']}   未知 {budget['unknown']}"
         )
         self.query_one("#delta", Static).update(data["worker_error"] or data["delta"])
@@ -101,7 +102,10 @@ class ConcurApp(App[None]):
         pending = data.get("approval", {}).get("action_hash", "")
         if data["status"] != self.last or pending and self.ticket != pending:
             self.last = data["status"]
-            if self.last == "waiting":
+            if self.last == "waiting" and data.get("waiting") == "job":
+                self.ticket = ""
+                self.say("实验执行中 · " + data["jobs"][-1]["id"])
+            elif self.last == "waiting":
                 ticket = data["approval"]
                 self.ticket = ticket["action_hash"]
                 self.say(
@@ -176,13 +180,14 @@ class ConcurApp(App[None]):
             report = await call("report.get", run_id=self.key)
             for r in report["receipts"]:
                 self.say(f"#{r['turn']} {r['tool']} · {r['preview']}")
-        elif command.startswith("/") and command != "/repair":
+        elif command.startswith("/") and command not in {"/repair", "/counter"}:
             raise RunError("unknown_command")
         else:
             self.say("你  ›  " + text)
             task = await call(
                 "run.start",
-                prompt=arg if command == "/repair" else text,
+                prompt=arg if command in {"/repair", "/counter"} else text,
+                counter="docker" if command == "/counter" else None,
                 goal="repair" if command == "/repair" else "inspect",
                 client_key=uuid4().hex,
                 session=self.session,

@@ -1,6 +1,7 @@
 """本地持久化 Run 的创建与继续执行。"""
 
 import asyncio
+import json
 import re
 import time
 from pathlib import Path
@@ -11,6 +12,7 @@ from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Plan
 from concuragent.contracts.run import RunError
 from concuragent.contracts.tools import ReadError
+from concuragent.execution.supervisor import supervise
 from concuragent.model.responses import Responses
 from concuragent.model.stream import Delta
 from concuragent.runtime.agent import Agent
@@ -140,6 +142,9 @@ async def _advance(
                     "review_revise",
                     "deadline",
                     "stream_interrupted",
+                    "not_reproduced",
+                    "invalid_experiment",
+                    "counter_regression_failed",
                 }
                 else "failed"
             )
@@ -187,6 +192,23 @@ async def execute(
         raise RunError("invalid_pause_node")
     async with database(home) as db:
         log = Journal(db, run_id)
-        await log.load()
+        current = await log.load()
+        config = json.loads(current["plan"])
+        if config.get("counter") and config.get("endpoint") == "https://offline.invalid":
+            from concuragent.domains.concurrency.demo import provider as demo
+
+            provider = demo()
         with writer(folder):
-            await _advance(log, folder, stop_after, provider or Responses(), emit)
+            while True:
+                row = await log.load()
+                if row["status"] == "waiting":
+                    saved = Frame.model_validate_json(row["frame"])
+                    if saved.waiting == "job":
+                        await supervise(home, log, saved.job_id)
+                await _advance(log, folder, stop_after, provider or Responses(), emit)
+                row = await log.load()
+                if (
+                    row["status"] != "waiting"
+                    or Frame.model_validate_json(row["frame"]).waiting != "job"
+                ):
+                    return

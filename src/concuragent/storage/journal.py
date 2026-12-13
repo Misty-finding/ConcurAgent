@@ -9,6 +9,7 @@ from concuragent.budget.ledger import reserve
 from concuragent.budget.remote import Charge, reserve_call
 from concuragent.contracts.run import RunError
 from concuragent.storage.db import transaction
+from concuragent.storage.jobs import JobStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,7 @@ class Change:
     action_hash: str = ""
     artifact: tuple[str, int] | None = None
     charge: Charge | None = None
+    wake_job: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +84,8 @@ class Journal:
             await self._effects(node, change)
 
     async def _effects(self, node: str, item: Change) -> None:
+        if item.wake_job and not await JobStore(self.db).consume(self.id, item.wake_job):
+            raise RunError("missing_wakeup")
         if item.charge:
             await reserve_call(self.db, self.id, item.charge)
         if node == "R05" and item.amount:

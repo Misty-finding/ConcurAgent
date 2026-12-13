@@ -38,6 +38,14 @@ class Recall(Action):
 ToolAction = Annotated[Read | Edit | Test | Recall, Field(discriminator="tool")]
 
 
+class Experiment(Action):
+    tool: Literal["experiment"] = "experiment"
+    hypothesis: str = Field(min_length=1, max_length=600)
+
+
+AgentAction = Annotated[Read | Edit | Test | Recall | Experiment, Field(discriminator="tool")]
+
+
 class Plan(Action):
     version: Literal[1] = 1
     goal: Literal["inspect", "repair"]
@@ -60,3 +68,5 @@ class Receipt(Action):
     tests_run: int | None = None
     suite: str | None = None
     passed: bool | None = None
+    job_id: str | None = None
+    result_ref: str | None = None

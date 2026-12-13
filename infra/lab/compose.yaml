@@ -1,0 +1,86 @@
+name: concuragent-lab
+services:
+  db1:
+    hostname: db1
+    mem_limit: 768m
+    volumes:
+      - db1:/var/lib/mysql
+    image: mysql:8.0.45
+    command: ["--server-id=1", "--log-bin=bin", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--skip-replica-start=OFF", "--innodb-buffer-pool-size=64M"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${LAB_DB_PASSWORD:?}
+  db2:
+    hostname: db2
+    mem_limit: 768m
+    volumes:
+      - db2:/var/lib/mysql
+    image: mysql:8.0.45
+    command: ["--server-id=2", "--log-bin=bin", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--skip-replica-start=OFF", "--innodb-buffer-pool-size=64M", "--read-only=ON"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${LAB_DB_PASSWORD:?}
+  redis1:
+    hostname: redis1
+    mem_limit: 160m
+    volumes:
+      - redis1:/data
+    image: redis:7.2
+    command: ["redis-server", "--cluster-enabled", "yes", "--cluster-config-file", "nodes.conf", "--cluster-node-timeout", "5000", "--appendonly", "yes", "--maxmemory", "96mb"]
+  redis2:
+    hostname: redis2
+    mem_limit: 160m
+    volumes:
+      - redis2:/data
+    image: redis:7.2
+    command: ["redis-server", "--cluster-enabled", "yes", "--cluster-config-file", "nodes.conf", "--cluster-node-timeout", "5000", "--appendonly", "yes", "--maxmemory", "96mb"]
+  redis3:
+    hostname: redis3
+    mem_limit: 160m
+    volumes:
+      - redis3:/data
+    image: redis:7.2
+    command: ["redis-server", "--cluster-enabled", "yes", "--cluster-config-file", "nodes.conf", "--cluster-node-timeout", "5000", "--appendonly", "yes", "--maxmemory", "96mb"]
+  mq1:
+    hostname: mq1
+    mem_limit: 512m
+    volumes:
+      - mq1:/var/lib/rabbitmq
+    image: ${LAB_MQ_IMAGE:-rabbitmq:3.12.9}
+    environment:
+      RABBITMQ_ERLANG_COOKIE: ${LAB_COOKIE:?}
+      RABBITMQ_DEFAULT_USER: caadmin
+      RABBITMQ_DEFAULT_PASS: ${LAB_MQ_PASSWORD:?}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+  mq2:
+    hostname: mq2
+    mem_limit: 512m
+    volumes:
+      - mq2:/var/lib/rabbitmq
+    image: ${LAB_MQ_IMAGE:-rabbitmq:3.12.9}
+    environment:
+      RABBITMQ_ERLANG_COOKIE: ${LAB_COOKIE:?}
+      RABBITMQ_DEFAULT_USER: caadmin
+      RABBITMQ_DEFAULT_PASS: ${LAB_MQ_PASSWORD:?}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+  mq3:
+    hostname: mq3
+    mem_limit: 512m
+    volumes:
+      - mq3:/var/lib/rabbitmq
+    image: ${LAB_MQ_IMAGE:-rabbitmq:3.12.9}
+    environment:
+      RABBITMQ_ERLANG_COOKIE: ${LAB_COOKIE:?}
+      RABBITMQ_DEFAULT_USER: caadmin
+      RABBITMQ_DEFAULT_PASS: ${LAB_MQ_PASSWORD:?}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+networks:
+  default:
+    internal: true
+volumes:
+  db1:
+  db2:
+  redis1:
+  redis2:
+  redis3:
+  mq1:
+  mq2:
+  mq3:

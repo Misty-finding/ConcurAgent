@@ -42,3 +42,5 @@ class Frame(BaseModel):
     last_call: str = ""
     last_call_id: str = ""
     review_start: int = 0
+    job_id: str = ""
+    experiment_plan: str = ""

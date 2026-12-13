@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Plan, ToolAction
+from concuragent.contracts.plan import AgentAction, Experiment, Plan
 from concuragent.contracts.run import RunError
 from concuragent.model.plan import decode, packet_cost, scripted_response
 from concuragent.runtime.finish import check_goal
@@ -73,7 +73,7 @@ async def tick(node: str, frame: Frame, plan: Plan, folder: Path) -> tuple[str, 
 
 
 async def tool_tick(
-    node: str, frame: Frame, goal: str, folder: Path, action: ToolAction
+    node: str, frame: Frame, goal: str, folder: Path, action: AgentAction
 ) -> tuple[str, Change]:
     work = folder / "work"
     change = Change(turn=frame.turn)
@@ -89,6 +89,8 @@ async def tool_tick(
             await asyncio.to_thread(stage, folder, action, frame)
             return "T04", change
         case "T04":
+            if isinstance(action, Experiment):
+                raise RunError("missing_job_host")
             frame.pending = await invoke(folder, action, frame)
             return "T05", change
         case "T05" | "T06":

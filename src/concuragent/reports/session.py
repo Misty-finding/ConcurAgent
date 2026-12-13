@@ -59,7 +59,23 @@ async def query(
                 (key,),
             )
             data["calls"] = [dict(r) for r in calls]
-            if frame.waiting:
+            if frame.job_id:
+                jobs = await db.execute_fetchall(
+                    """SELECT j.id,j.state,j.result_ref,j.snapshot,
+                    (SELECT node FROM experiment_events e WHERE e.job_id=j.id ORDER BY seq DESC LIMIT 1)
+                    AS stage FROM jobs j WHERE j.run_id=? ORDER BY j.rowid""",
+                    (key,),
+                )
+                data["jobs"] = [dict(r) for r in jobs]
+                data["waiting"] = frame.waiting
+                if command == "trace":
+                    experiment_events = await db.execute_fetchall(
+                        """SELECT e.seq,e.node,e.job_id,e.epoch,e.ts
+                        FROM experiment_events e JOIN jobs j ON j.id=e.job_id WHERE j.run_id=? ORDER BY e.seq""",
+                        (key,),
+                    )
+                    data["experiment_events"] = [dict(e) for e in experiment_events]
+            if frame.waiting == "approval":
                 async with db.execute(
                     "SELECT action_hash,expires FROM approvals WHERE run_id=? AND turn=?",
                     (key, frame.turn),
@@ -75,13 +91,14 @@ async def query(
         )
         items = [Receipt.model_validate_json(entry["receipt"]) for entry in rows]
         if command == "evidence":
-            item = next((r for r in items if ref in (str(r.turn), r.ref)), None)
+            item = next((r for r in items if ref in (str(r.turn), r.ref, r.result_ref)), None)
             if not item:
                 raise RunError("unknown_receipt")
-            raw = await asyncio.to_thread(get, folder / "objects", item.ref)
+            obj = ref if item.result_ref == ref else item.ref
+            raw = await asyncio.to_thread(get, folder / "objects", obj)
             return {
                 "run_id": key,
-                "ref": item.ref,
+                "ref": obj,
                 "turn": item.turn,
                 "start": start,
                 "total_lines": len(raw.splitlines() or [""]),
@@ -116,7 +133,7 @@ def render_session(data: dict[str, Any], as_json: bool) -> str:
         rows.append(f"  #{r['turn']} {r['tool']} {detail}   {r['ref'][:12]}")
     if data["error"]:
         rows.append(f"停止原因: {data['error']}")
-    if data["mode"] == "responses":
+    if data["mode"] in {"responses", "demo"}:
         rows[2] = (
             f"Token: {pool['used']} / {pool['token_limit']}，未知保留 {pool['unknown']}，在途 {pool['held']}"
         )

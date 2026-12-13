@@ -37,7 +37,7 @@ def serve(args: argparse.Namespace) -> int:
         return 0
     try:
         if args.demo:
-            core = Core(home, args.root, "demo", "https://offline.invalid", 32000, 4, offline())
+            core = Core(home, args.root, "demo", "https://offline.invalid", 40000, 8, offline())
         else:
             url, model = profile(args.profile)
             if not (args.tokens and args.turns and (args.model or model)):

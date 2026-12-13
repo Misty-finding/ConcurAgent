@@ -1,0 +1,3 @@
+project = "orders"
+lab = "concuragent-lab"
+services = ["mysql", "redis", "rabbitmq"]
