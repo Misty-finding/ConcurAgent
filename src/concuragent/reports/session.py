@@ -42,11 +42,12 @@ async def query(
             agent = await cur.fetchone()
         if agent:
             pool = await account(db, key)
+            demo = json.loads(row["plan"])["endpoint"] == "https://offline.invalid"
             data.update(
-                mode="responses",
+                mode="demo" if demo else "responses",
                 session=agent["session_id"],
                 budget=pool,
-                real_requests=pool["dispatched"],
+                real_requests=0 if demo else pool["dispatched"],
                 answer=frame.answer,
                 review=frame.review,
                 verification=frame.verification,
