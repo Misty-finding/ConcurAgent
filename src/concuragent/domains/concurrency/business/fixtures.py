@@ -1,6 +1,7 @@
 """只从已审核的 2-27 快照提取 DDL，绝不执行项目提供的脚本。"""
 
 import re
+import subprocess
 from pathlib import Path
 
 from concuragent.contracts.run import RunError
@@ -66,8 +67,10 @@ def replica() -> Replica:
         if not re.fullmatch("[0-9a-fA-F,:-]+", gtid):
             return "unavailable"
         ack = lab.sql("db2", f"SELECT WAIT_FOR_EXECUTED_GTID_SET('{gtid}',3);")
-        return "caught_up" if ack == "0" else "lag"
-    except RuntimeError:
+        if ack == "0":
+            return "caught_up"
+        return "lag" if ack == "1" else "unavailable"
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
         return "unavailable"
 
 
@@ -87,4 +90,7 @@ def initialize(work: Path, name: str, *, dirty: bool = False) -> None:
 def query(name: str, statement: str) -> str:
     if not re.fullmatch(r"ca[0-9a-f]{24}", name):
         raise RunError("invalid_namespace")
-    return lab.sql("db1", f"USE {name};\n{statement}")
+    try:
+        return lab.sql("db1", f"USE {name};\n{statement}")
+    except RuntimeError as exc:
+        raise RunError("database_error") from exc
