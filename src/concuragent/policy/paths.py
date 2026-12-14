@@ -5,6 +5,16 @@ from pathlib import Path, PureWindowsPath
 from concuragent.contracts.tools import READ, ReadError
 
 
+def source_type(path: Path) -> bool:
+    """Maven 白名单不包括 settings、部署配置或任意数据库备份。"""
+    return (
+        path.suffix.lower() in READ.suffixes
+        or path.name == "pom.xml"
+        or (path.suffix == ".xml" and "mybatis" in path.parts)
+        or path.as_posix() == "docs/dev-ops/sql-bak/2-27-group_buy_market.sql"
+    )
+
+
 def resolve_source(root: Path, name: str) -> Path:
     """拒绝绝对路径、目录穿越、链接、NTFS 数据流和隐藏目录。"""
     relative = Path(name.replace("\\", "/"))
@@ -18,7 +28,7 @@ def resolve_source(root: Path, name: str) -> Path:
         or any(part.startswith(".") or part.endswith((" ", ".")) for part in relative.parts)
     ):
         raise ReadError("path_denied")
-    if relative.suffix.lower() not in READ.suffixes:
+    if not source_type(relative):
         raise ReadError("unsupported_type")
 
     base = root.resolve(strict=True)
