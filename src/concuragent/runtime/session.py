@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from concuragent.app.bindings import business
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Plan
@@ -196,6 +197,8 @@ async def execute(
         log = Journal(db, run_id)
         current = await log.load()
         config = json.loads(current["plan"])
+        if config.get("business"):
+            folder = business.native(folder)
         if config.get("counter") and config.get("endpoint") == "https://offline.invalid":
             from concuragent.domains.concurrency.demo import provider as demo
 

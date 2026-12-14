@@ -1,5 +1,6 @@
 """在受管副本上确认构建根与运行模块，只把必要源码窗口交给决策端。"""
 
+import os
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -16,6 +17,18 @@ FOCUS = {
 }
 
 
+def native(path: Path) -> Path:
+    """深层 Maven 包名在 Windows 上可能超过 MAX_PATH；只转换本地文件访问路径。"""
+    if os.name != "nt":
+        return path
+    name = str(path.resolve())
+    if name.startswith("\\\\?\\"):
+        return Path(name)
+    if name.startswith("\\\\"):
+        name = "UNC\\" + name[2:]
+    return Path("\\\\?\\" + name)
+
+
 def windows(work: Path) -> dict[str, tuple[int, int]]:
     ranges = {}
     for path, symbol in FOCUS.items():
@@ -28,6 +41,7 @@ def windows(work: Path) -> dict[str, tuple[int, int]]:
 
 
 def prepare(root: Path, work: Path, inject: bool) -> tuple[str, str]:
+    root, work = native(root), native(work)
     original = materialize(root, work, maven=True)
     try:
         pom = ElementTree.parse(work / "pom.xml")

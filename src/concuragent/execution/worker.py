@@ -11,6 +11,7 @@ from concuragent.contracts.jobs import Lease
 from concuragent.contracts.run import RunError
 from concuragent.domains.concurrency.business.contract import Business, Result
 from concuragent.domains.concurrency.business.experiment import experiment as business_experiment
+from concuragent.domains.concurrency.business.project import native
 from concuragent.domains.concurrency.contracts import Evidence, Scenario
 from concuragent.domains.concurrency.experiments import experiment
 from concuragent.storage.artifacts import put
@@ -54,7 +55,7 @@ def run_trial(home: Path, lease: Lease, row: sqlite3.Row) -> Evidence | Result:
 
         if row["kind"] == "business":
             return business_experiment(
-                folder / "work",
+                native(folder / "work"),
                 job,
                 Business.model_validate_json(row["profile"]),
                 row["snapshot"],
