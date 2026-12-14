@@ -1,0 +1,77 @@
+from zipfile import ZipFile
+
+import pytest
+
+from concuragent.contracts.run import RunError
+from concuragent.domains.concurrency.business import maven as m
+from concuragent.storage.artifacts import digest
+
+
+def test_java_anchors_and_source_drift(tmp_path, monkeypatch):
+    stage = tmp_path / "out"
+    stage.mkdir()
+    for name, line in [
+        (m.LOCK, "repository.lockOutTradeNo(discount.getOutTradeNo());"),
+        (m.ENTRY, "if (requestDTO == null) {"),
+    ]:
+        p = tmp_path / name
+        p.parent.mkdir(parents=True)
+        p.write_text("void m() {\n" + line + "\n}")
+    raw = "entry 2 lockMarketPayOrder\nlock 2 lockOutTradeNo,getOutTradeNo"
+
+    def command(args, cwd, timeout):
+        assert "--network=none" in args and "java" in args
+        return raw.encode()
+
+    monkeypatch.setattr(m, "command", command)
+    anchors = m.index("test", tmp_path, stage, "a" * 32)
+    assert anchors[1].calls[0] == "lockOutTradeNo"
+    m.instrument(tmp_path, anchors)
+    assert "CA_MARK entry" in (tmp_path / m.ENTRY).read_text().splitlines()[1]
+    with pytest.raises(RunError, match="probe_drift"):
+        m.instrument(tmp_path, anchors)
+    with pytest.raises(RunError, match="probe_drift"):
+        m.catalog(tmp_path, raw)
+
+
+def test_offline_package_and_overlay(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    (root / m.BOOT / "config").mkdir(parents=True)
+    dcc = root / m.DCC
+    dcc.parent.mkdir(parents=True)
+    dcc.write_text("changed")
+    with pytest.raises(RunError, match="dcc_drift"):
+        m.overlay(root)
+    dcc.write_text("".join(f'@DCCValue("x:{i}") private String x{i};\n' for i in range(5)))
+    m.overlay(root)
+    assert 'x4 = "4"' in dcc.read_text()
+
+    def command(args, cwd, timeout):
+        assert "mvn -q -o" in args[-1]
+        with ZipFile(cwd / "app.jar", "w") as z:
+            z.writestr("BOOT-INF/classes/cn/bugstack/Drive.class", "ok")
+        return b""
+
+    monkeypatch.setattr(m, "command", command)
+    first = m.build("image", root, tmp_path / "a", "1" * 32)
+    assert first.sha == digest((tmp_path / "a/app.jar").read_bytes())
+    (root / m.BOOT / "Drive.java").write_text("new")
+    assert m.build("image", root, tmp_path / "b", "2" * 32).key != first.key
+
+
+def test_build_failure_reaps_only_this_owner(monkeypatch, tmp_path):
+    calls = []
+
+    def command(args, *_):
+        calls.append(args)
+        if args[1] == "run":
+            raise RunError("process_limit")
+        return b"owned\n"
+
+    monkeypatch.setattr(m, "command", command)
+    with pytest.raises(RunError, match="process_limit"):
+        m.isolated("test", tmp_path, tmp_path, "e" * 32, "java")
+    assert calls[1][-1] == "label=concuragent.attempt=" + "e" * 32
+    assert calls[2] == ["docker", "rm", "-f", "owned"]
+    with pytest.raises(RunError, match="invalid_owner"):
+        m.reap(tmp_path, "")
