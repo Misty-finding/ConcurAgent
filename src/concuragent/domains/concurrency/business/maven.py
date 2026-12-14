@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 
 from concuragent.contracts.run import RunError
+from concuragent.memory.experience import ProfileMemory
 from concuragent.storage.artifacts import digest
 from concuragent.workspace.copy import materialize
 
@@ -53,6 +54,7 @@ class Anchor(Contract):
     line: int
     source_hash: str
     calls: tuple[str, ...]
+    mapped_line: int
 
 
 def catalog(root: Path, raw: str) -> list[Anchor]:
@@ -76,6 +78,7 @@ def catalog(root: Path, raw: str) -> list[Anchor]:
                 path=path,
                 mark=mark,
                 line=index,
+                mapped_line=index + 1,
                 source_hash=digest(data),
                 calls=tuple(calls.split(",")),
             )
@@ -152,12 +155,25 @@ def index(image: str, work: Path, stage: Path, owner: str) -> list[Anchor]:
 class Bundle(Contract):
     key: str
     sha: str
+    cached: bool = False
 
 
-def build(image: str, root: Path, stage: Path, owner: str) -> Bundle:
+def build(
+    image: str,
+    root: Path,
+    stage: Path,
+    owner: str,
+    cache: ProfileMemory | None = None,
+    contract: str = "",
+) -> Bundle:
     stage.mkdir()
     stage.chmod(0o777)
-    key = digest((image + materialize(root, maven=True)).encode())
+    key = digest(("maven17-v1" + contract + image + materialize(root, maven=True)).encode())
+    jar = stage / "app.jar"
+    config = stage / "application.properties"
+    if cache and (hit := cache.restore(key, jar)):
+        shutil.copyfile(ASSETS / "application.properties", config)
+        return Bundle(key=key, sha=hit, cached=True)
     isolated(
         image,
         root,
@@ -170,10 +186,19 @@ cd /tmp/app
 mvn -q -o -B -Dmaven.repo.local=/opt/m2 -Dmaven.test.skip=true -Dlombok.version=1.18.30 -pl group-buy-market-app -am package
 cp group-buy-market-app/target/group-buy-market-app.jar /out/app.jar""",
     )
-    jar = stage / "app.jar"
-    if jar.is_symlink() or jar.stat().st_size > 256 * 1024**2:
+    if (
+        config.exists()
+        or config.is_symlink()
+        or jar.is_symlink()
+        or jar.stat().st_size > 256 * 1024**2
+    ):
         raise RunError("invalid_jar")
     with zipfile.ZipFile(jar) as archive:
         archive.getinfo("BOOT-INF/classes/cn/bugstack/Drive.class")
     shutil.copyfile(ASSETS / "application.properties", stage / "application.properties")
-    return Bundle(key=key, sha=digest(jar.read_bytes()))
+    sha = (
+        cache.remember(key, jar, image, "group-buy-market-app")
+        if cache
+        else digest(jar.read_bytes())
+    )
+    return Bundle(key=key, sha=sha)

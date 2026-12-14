@@ -21,6 +21,7 @@ from concuragent.storage.db import database
 
 AGENT_COMMANDS = (
     "ask",
+    "gc",
     "counter",
     "report",
     "approve",
@@ -62,6 +63,8 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
             p.add_argument("--turns", type=int, required=True)
             p.add_argument("--max-output", type=int, default=768)
             p.add_argument("--client-key", default="")
+        elif name == "gc":
+            p.add_argument("--days", type=int, default=14)
         elif name == "remember":
             p.add_argument("path")
             p.add_argument("text")
@@ -76,6 +79,10 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
 
 async def agent_command(home: Path, args: argparse.Namespace) -> dict[str, Any]:
     name = args.command
+    if name == "gc":
+        from concuragent.storage.gc import collect_orphans
+
+        return {"text": f"已回收缓存文件：{await collect_orphans(home,args.days)}"}
     if name == "counter":
         from concuragent.app.counter import counter
 
