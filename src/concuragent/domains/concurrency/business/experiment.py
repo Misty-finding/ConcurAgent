@@ -90,7 +90,7 @@ def experiment(
         try:
             phase("E04" if mode == "serial" else "E08")
             stage = root.parent / mode
-            bundle = maven.build(spec.image, root, stage, attempt, cache, contract_hash)
+            bundle = maven.build(spec.image, root, stage, attempt, cache, contract_hash, mode)
             phase("E05")
             data = trial.drive(
                 work, stage, run, attempt, spec.runtime, bundle, mode, phase, spec.case == "dirty"

@@ -3,6 +3,7 @@
 import re
 import shutil
 import zipfile
+from io import BytesIO
 from pathlib import Path
 
 from concuragent.contracts.run import RunError
@@ -14,6 +15,7 @@ from concuragent.workspace.copy import materialize
 
 from ..backend import command
 from ..contracts import Contract
+from .oracle import Mode
 from .source import APP, ENTRY, LOCK, REPO
 
 ASSETS = Path(__file__).with_name("assets")
@@ -215,6 +217,40 @@ class Bundle(Contract):
     cached: bool = False
 
 
+def _member(archive: zipfile.ZipFile, name: str, limit: int = 1024**2) -> bytes:
+    if archive.namelist().count(name) != 1 or archive.getinfo(name).file_size > limit:
+        raise RunError("invalid_jar")
+    return archive.read(name)
+
+
+def verify_jar(path: Path, mode: Mode) -> None:
+    """启动前检查 Spring Boot 包和两个模块的编译产物；缓存命中也不能跳过。"""
+    magic = bytes.fromhex("cafebabe")
+    with zipfile.ZipFile(path) as app:
+        manifest = _member(app, "META-INF/MANIFEST.MF")
+        if b"Start-Class: cn.bugstack.Application" not in manifest.splitlines():
+            raise RunError("invalid_jar")
+        for name in ("Application", "Drive"):
+            if not _member(app, f"BOOT-INF/classes/cn/bugstack/{name}.class").startswith(magic):
+                raise RunError("invalid_jar")
+        for mark, source, _ in TARGETS:
+            module, relative = source.split("/src/main/java/")
+            jars = [
+                p
+                for p in app.namelist()
+                if p.startswith(f"BOOT-INF/lib/{module}-") and p.endswith(".jar")
+            ]
+            if len(jars) != 1:
+                raise RunError("invalid_jar")
+            with zipfile.ZipFile(BytesIO(_member(app, jars[0], 16 * 1024**2))) as dependency:
+                code = _member(dependency, relative.removesuffix(".java") + ".class")
+            # 只验证 MARK 常量是否与构建模式匹配；路径实际命中必须另查运行日志。
+            if not code.startswith(magic) or (f"CA_MARK {mark} ".encode() in code) != (
+                mode == "parallel"
+            ):
+                raise RunError("jar_probe_mismatch")
+
+
 def build(
     image: str,
     root: Path,
@@ -222,13 +258,16 @@ def build(
     owner: str,
     cache: ProfileMemory | None = None,
     contract: str = "",
+    mode: Mode = "serial",
 ) -> Bundle:
     stage.mkdir()
     stage.chmod(0o777)
-    key = digest(("maven17-v1" + contract + image + materialize(root, maven=True)).encode())
+    recipe = ("maven17-v2", mode, contract, image, materialize(root, maven=True))
+    key = digest("\0".join(recipe).encode())
     jar = stage / "app.jar"
     config = stage / "application.properties"
     if cache and (hit := cache.restore(key, jar)):
+        verify_jar(jar, mode)
         shutil.copyfile(ASSETS / "application.properties", config)
         return Bundle(key=key, sha=hit, cached=True)
     isolated(
@@ -250,8 +289,7 @@ cp group-buy-market-app/target/group-buy-market-app.jar /out/app.jar""",
         or jar.stat().st_size > 256 * 1024**2
     ):
         raise RunError("invalid_jar")
-    with zipfile.ZipFile(jar) as archive:
-        archive.getinfo("BOOT-INF/classes/cn/bugstack/Drive.class")
+    verify_jar(jar, mode)
     shutil.copyfile(ASSETS / "application.properties", stage / "application.properties")
     sha = (
         cache.remember(key, jar, image, "group-buy-market-app")

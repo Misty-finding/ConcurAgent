@@ -1,9 +1,11 @@
+from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
 
 from concuragent.contracts.run import RunError
 from concuragent.domains.concurrency.business import maven as m
+from concuragent.memory.experience import ProfileMemory
 from concuragent.storage.artifacts import digest
 
 
@@ -59,6 +61,23 @@ def test_java_anchors_and_source_drift(tmp_path, monkeypatch):
         m.catalog(tmp_path, raw)
 
 
+def package(jar, marks=(), *, start="cn.bugstack.Application", omit=""):
+    magic = bytes.fromhex("cafebabe")
+    with ZipFile(jar, "w") as app:
+        app.writestr("META-INF/MANIFEST.MF", "Start-Class: " + start)
+        for cls in ("Application", "Drive"):
+            app.writestr(f"BOOT-INF/classes/cn/bugstack/{cls}.class", magic)
+        for mark, source in [("entry", m.ENTRY), ("lock", m.LOCK)]:
+            if mark == omit:
+                continue
+            module, path = source.split("/src/main/java/")
+            data = BytesIO()
+            with ZipFile(data, "w") as dep:
+                probe = f"CA_MARK {mark} ".encode() if mark in marks else b""
+                dep.writestr(path.replace(".java", ".class"), magic + probe)
+            app.writestr(f"BOOT-INF/lib/{module}-1.0.jar", data.getvalue())
+
+
 def test_offline_package_and_overlay(tmp_path, monkeypatch):
     root = tmp_path / "project"
     (root / m.BOOT / "config").mkdir(parents=True)
@@ -73,8 +92,7 @@ def test_offline_package_and_overlay(tmp_path, monkeypatch):
 
     def command(args, cwd, timeout):
         assert "mvn -q -o" in args[-1]
-        with ZipFile(cwd / "app.jar", "w") as z:
-            z.writestr("BOOT-INF/classes/cn/bugstack/Drive.class", "ok")
+        package(cwd / "app.jar")
         return b""
 
     monkeypatch.setattr(m, "command", command)
@@ -82,6 +100,39 @@ def test_offline_package_and_overlay(tmp_path, monkeypatch):
     assert first.sha == digest((tmp_path / "a/app.jar").read_bytes())
     (root / m.BOOT / "Drive.java").write_text("new")
     assert m.build("image", root, tmp_path / "b", "2" * 32).key != first.key
+
+
+def test_cached_jar_must_match_mode_even_with_a_valid_digest(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "pom.xml").write_text("<project/>")
+    cache = ProfileMemory(tmp_path / "cache")
+    builds = []
+
+    def compile_jar(image, root, stage, *args):
+        builds.append(stage)
+        package(stage / "app.jar", ("entry", "lock"))
+
+    monkeypatch.setattr(m, "isolated", compile_jar)
+    first = m.build("image", root, tmp_path / "a", "a" * 32, cache, mode="parallel")
+    hit = m.build("image", root, tmp_path / "b", "b" * 32, cache, mode="parallel")
+    assert hit.cached and first.sha == hit.sha and len(builds) == 1
+    plain = tmp_path / "plain.jar"
+    package(plain)
+    cache.remember(first.key, plain, "image", "group-buy-market-app")
+    with pytest.raises(RunError, match="jar_probe_mismatch"):
+        m.build("image", root, tmp_path / "c", "c" * 32, cache, mode="parallel")
+    with pytest.raises(RunError, match="jar_probe_mismatch"):
+        m.build("image", root, tmp_path / "d", "d" * 32, cache, mode="serial")
+    assert len(builds) == 2
+
+
+@pytest.mark.parametrize("invalid", [{"marks": ["entry"]}, {"start": "Wrong"}, {"omit": "lock"}])
+def test_partial_instrumentation_or_wrong_project_is_rejected(tmp_path, invalid):
+    jar = tmp_path / "app.jar"
+    package(jar, **invalid)
+    with pytest.raises(RunError):
+        m.verify_jar(jar, "parallel")
 
 
 def test_build_failure_reaps_only_this_owner(monkeypatch, tmp_path):
