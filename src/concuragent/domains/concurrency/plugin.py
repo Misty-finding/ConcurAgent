@@ -82,7 +82,7 @@ async def collect(log: Journal, f: Frame, folder: Path, agent: AgentSpec) -> Cha
                 mode=s.data.mode,
                 http=len(s.data.responses),
                 ok=s.data.responses.count("200 0000"),
-                primary=s.data.actual.model_dump(),
+                primary=s.data.actual.model_dump() if s.data.actual else None,
                 stock=s.data.stock,
                 reservation=s.data.reservation,
                 replica=s.data.replica,

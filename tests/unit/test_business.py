@@ -49,13 +49,25 @@ def test_primary_vs_unreadable():
 
 
 def test_http_and_probe_quality():
+    def complete(*args):
+        return o.observe(*args).model_copy(
+            update={"background_verified": True, "stock": "0", "reservation": "leader"}
+        )
+
     raw = "200 0000\n" * 16
     marks = "\n".join(f"CA_MARK entry {i%8}" for i in range(16)) + "\nCA_MARK lock 1"
-    result = o.observe("parallel", raw, marks, "1 1 1", 90, "caught_up")
+    assert o.observe("parallel", raw, marks, "1 1 1", 90, "caught_up").verdict == "invalid"
+    result = complete("parallel", raw, marks, "1 1 1", 90, "caught_up")
+    for incomplete in (
+        {"reservation": "unknown"},
+        {"background_verified": False},
+        {"actual": None},
+    ):
+        assert result.model_copy(update=incomplete).verdict == "invalid"
     assert result.verdict == "passed" and result.threads == 8
-    assert o.observe("parallel", raw, marks, "1 1 3", 42, "lag").verdict == "violated"
+    assert complete("parallel", raw, marks, "1 1 3", 42, "lag").verdict == "violated"
     assert (
-        o.observe("parallel", raw.replace("0000", "E0104"), marks, "1 1 1", 1, "lag").verdict
+        complete("parallel", raw.replace("0000", "E0104"), marks, "1 1 1", 1, "lag").verdict
         == "violated"
     )
     for resp, trace in [
@@ -64,5 +76,5 @@ def test_http_and_probe_quality():
         (raw.replace("200", "500"), marks),
         (raw, marks.replace("lock", "entry")),
     ]:
-        assert o.observe("parallel", resp, trace, "1 1 1", 1, "lag").verdict == "invalid"
-    assert o.observe("serial", "200 0000\n" * 2, "", "1 1 1", 1, "lag").verdict == "passed"
+        assert complete("parallel", resp, trace, "1 1 1", 1, "lag").verdict == "invalid"
+    assert complete("serial", "200 0000\n" * 2, "", "1 1 1", 1, "lag").verdict == "passed"

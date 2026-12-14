@@ -96,7 +96,11 @@ def test_trial_checks_before_http_and_returns_diagnostic(tmp_path: Path, monkeyp
     def drive():
         return t.drive(tmp_path, tmp_path, "r", "a" * 32, "i", bundle, "serial", sent.append)
 
-    if fault and fault != "redis_acl":
+    if fault == "dirty_initial_state":
+        obs = drive()
+        assert obs.diagnostic == fault and obs.initial.locks == 1
+        assert obs.verdict == "invalid" and obs.actual is None and "exec" not in sent
+    elif fault and fault != "redis_acl":
         with pytest.raises(RunError, match=fault):
             drive()
         assert "exec" not in sent

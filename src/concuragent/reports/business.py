@@ -148,7 +148,9 @@ def compose(data: Json, objects: Path) -> Json:
     }
 
 
-def _triple(value: Json) -> str:
+def _triple(value: Json | None) -> str:
+    if value is None:
+        return "未执行"
     return f"({value['orders']}, {value['teams']}, {value['locks']})"
 
 

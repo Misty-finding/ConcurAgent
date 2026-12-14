@@ -106,8 +106,20 @@ def drive(
         raise
     if lab.redis("GET", name + ":ready") != '"ok"':
         raise RunError("redis_binding_missing")
-    if state(fixtures.query(name, fixtures.OBSERVE)) != EMPTY:
-        raise RunError("dirty_initial_state")
+    initial = state(fixtures.query(name, fixtures.OBSERVE))
+    if initial != EMPTY:
+        # 已启动但没有发送请求。保留实测初态和构建凭证，不虚构终态。
+        return Observation(
+            mode=mode,
+            initial=initial,
+            actual=None,
+            responses=[],
+            marks=[],
+            elapsed_ms=0,
+            replica="unavailable",
+            background_verified=True,
+            diagnostic="dirty_initial_state",
+        )
     phase("E06" if mode == "serial" else "E09")
     phase("E10")
     begin = time.monotonic()
@@ -141,7 +153,11 @@ def drive(
     )
     return result.model_copy(
         update=dict(
-            stock=stock, reservation=reservation, background_verified=True, diagnostic=diagnose(log)
+            initial=initial,
+            stock=stock,
+            reservation=reservation,
+            background_verified=True,
+            diagnostic=diagnose(log),
         )
     )
 
