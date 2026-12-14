@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from concuragent.contracts.jobs import Lease
 from concuragent.contracts.run import RunError
+from concuragent.domains.concurrency.business.contract import Business, Result
+from concuragent.domains.concurrency.business.experiment import experiment as business_experiment
 from concuragent.domains.concurrency.contracts import Evidence, Scenario
 from concuragent.domains.concurrency.experiments import experiment
 from concuragent.storage.artifacts import put
@@ -18,7 +20,7 @@ from concuragent.storage.jobs import JobStore
 TTL = 60
 
 
-def run_trial(home: Path, lease: Lease, row: sqlite3.Row) -> Evidence:
+def run_trial(home: Path, lease: Lease, row: sqlite3.Row) -> Evidence | Result:
     """SQLite 连接属于当前工作线程，事件写入必须匹配当前租约。"""
     folder = home / "runs" / row["run_id"]
     job = folder / "jobs" / lease.job_id
@@ -40,8 +42,24 @@ def run_trial(home: Path, lease: Lease, row: sqlite3.Row) -> Evidence:
             task = db.execute(
                 "SELECT cancel,deadline FROM agent_runs WHERE run_id=?", (row["run_id"],)
             ).fetchone()
+            owned = db.execute(
+                "SELECT 1 FROM jobs WHERE id=? AND owner=? AND epoch=? AND state='active' AND lease_until>?",
+                (lease.job_id, lease.owner, lease.epoch, int(time.time())),
+            ).fetchone()
+            if not owned:
+                raise RunError("stale_lease")
             return bool(task and (task[0] or task[1] < time.time()))
 
+        if row["kind"] == "business":
+            return business_experiment(
+                folder / "work",
+                job,
+                Business.model_validate_json(row["profile"]),
+                row["snapshot"],
+                row["plan_hash"],
+                emit,
+                cancelled,
+            )
         spec = Scenario.model_validate_json(row["profile"])
         return experiment(
             folder / "work", job, spec, row["snapshot"], row["plan_hash"], emit, cancelled
@@ -54,8 +72,8 @@ async def process(home: Path, job_id: str) -> None:
     async with database(home) as db:
         store = JobStore(db)
         async with db.execute(
-            """SELECT jobs.*,experiments.profile FROM jobs JOIN experiments
-            ON jobs.id=experiments.job_id WHERE jobs.id=? AND experiments.kind='counter'""",
+            """SELECT jobs.*,experiments.profile,experiments.kind FROM jobs JOIN experiments
+            ON jobs.id=experiments.job_id WHERE jobs.id=? AND experiments.kind IN ('counter','business')""",
             (job_id,),
         ) as cursor:
             row = await cursor.fetchone()

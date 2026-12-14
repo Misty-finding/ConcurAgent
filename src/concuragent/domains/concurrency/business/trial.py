@@ -85,10 +85,14 @@ def drive(
     bundle: maven.Bundle,
     mode: Mode,
     phase: Callable[[str], None],
+    dirty: bool = False,
 ) -> Observation:
     env_file = fixtures.allocate(run, owner)
     name = fixtures.scope(run, owner)
-    fixtures.initialize(work, name)
+    if dirty:
+        fixtures.initialize(work, name, dirty=True)
+    else:
+        fixtures.initialize(work, name)
     if digest((stage / "app.jar").read_bytes()) != bundle.sha:
         raise RunError("jar_changed")
     launch(image, stage, env_file, owner)
@@ -102,6 +106,7 @@ def drive(
         raise RunError("redis_binding_missing")
     if state(fixtures.query(name, fixtures.OBSERVE)) != EMPTY:
         raise RunError("dirty_initial_state")
+    phase("E06" if mode == "serial" else "E09")
     phase("E10")
     begin = time.monotonic()
     raw = command(
