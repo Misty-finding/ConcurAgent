@@ -37,6 +37,15 @@ def setup_redis(
             "+ping",
             "+cluster|slots",
             "+cluster|shards",
+            "+cluster|nodes",
+            "+eval",
+            "+evalsha",
+            "+script|load",
+            "+subscribe",
+            "+unsubscribe",
+            "+publish",
+            f"&redisson_lock__channel:{{{name}:*}}",
+            f"~redisson_unlock_latch:{{{name}:*}}:*",
             "-keys",
             "-scan",
             "-randomkey",
@@ -77,10 +86,11 @@ def lease(
             for i in range(1, 4):
                 node = f"redis{i}"
                 redis("ACL", "DELUSER", name, node=node)
-                keys = redis("--scan", "--pattern", name + ":*", node=node).splitlines()
-                for key in keys:
-                    if key.startswith(name + ":"):
-                        redis("UNLINK", key, node=node)
+                for prefix in (name + ":", "redisson_unlock_latch:{" + name + ":"):
+                    keys = redis("--scan", "--pattern", prefix + "*", node=node).splitlines()
+                    for key in keys:
+                        if key.startswith(prefix):
+                            redis("UNLINK", key, node=node)
         if "mysql" in project.services:
             sql("db1", f"DROP USER IF EXISTS '{name}'@'%'; DROP DATABASE IF EXISTS {name};")
         path.unlink()

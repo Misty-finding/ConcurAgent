@@ -1,11 +1,6 @@
-import sys
-
 import pytest
 
-from scripts import lab_lease
-
-sys.modules.setdefault("lab_lease", lab_lease)
-from scripts import lab  # noqa: E402
+from scripts import lab
 
 
 @pytest.mark.parametrize("mode", ["fresh", "changed_ip", "healthy", "foreign"])

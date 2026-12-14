@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
+from concuragent.infra.lease import lease
 from concuragent.infra.profiles import Project
-from scripts.lab_lease import lease
 
 
 def test_failure_rolls_back_only_created_resources(tmp_path: Path) -> None:
