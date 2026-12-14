@@ -44,3 +44,4 @@ class Frame(BaseModel):
     review_start: int = 0
     job_id: str = ""
     experiment_plan: str = ""
+    input_snapshot: str = ""

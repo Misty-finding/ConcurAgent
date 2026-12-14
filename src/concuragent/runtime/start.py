@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from concuragent.app.bindings import business
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.run import RunError
@@ -51,13 +52,22 @@ async def start_agent(
         session = spec.session or run
         prior = await previous(db, session, project)
         work = run_folder(home, run) / "work"
-        snapshot = await asyncio.to_thread(materialize, root, work)
+        if spec.business:
+            original, snapshot = await asyncio.to_thread(
+                business.prepare, root, work, spec.business == "injected"
+            )
+            files = list(business.FOCUS)
+        else:
+            original = ""
+            snapshot = await asyncio.to_thread(materialize, root, work)
+            files = await asyncio.to_thread(inventory, work)
         frame = Frame(
+            input_snapshot=original,
             origin=snapshot,
             snapshot=snapshot,
             allow_edit=allow_edit,
             allow_test=allow_test,
-            files=await asyncio.to_thread(inventory, work),
+            files=files,
             prior=prior,
         )
 

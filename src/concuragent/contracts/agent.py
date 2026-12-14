@@ -3,7 +3,7 @@
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from concuragent.contracts.plan import Action
 
@@ -18,7 +18,18 @@ class AgentSpec(Action):
     seconds: int = Field(default=600, ge=1, le=3600)
     review: bool = False
     counter: Literal["local", "docker"] | None = None
+    business: Literal["original", "injected", "dirty"] | None = None
     session: str = Field(default="", max_length=64, pattern="^[a-zA-Z0-9_-]*$")
+
+    @property
+    def experimental(self) -> bool:
+        return bool(self.counter or self.business)
+
+    @model_validator(mode="after")
+    def check_domain(self) -> "AgentSpec":
+        if self.business and (self.counter or self.goal != "repair"):
+            raise ValueError("invalid_experiment_profile")
+        return self
 
     @field_validator("endpoint")
     @classmethod

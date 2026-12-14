@@ -145,6 +145,8 @@ async def _advance(
                     "not_reproduced",
                     "invalid_experiment",
                     "counter_regression_failed",
+                    "business_regression_failed",
+                    "duplicate_experiment",
                 }
                 else "failed"
             )
@@ -198,6 +200,10 @@ async def execute(
             from concuragent.domains.concurrency.demo import provider as demo
 
             provider = demo()
+        if config.get("business") and config.get("endpoint") == "https://offline.invalid":
+            from concuragent.domains.concurrency.business.demo import provider as business_demo
+
+            provider = business_demo(config["business"])
         with writer(folder):
             while True:
                 row = await log.load()
