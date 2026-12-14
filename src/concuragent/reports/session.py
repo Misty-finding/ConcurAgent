@@ -7,6 +7,7 @@ from typing import Any
 
 from concuragent.budget.ledger import usage
 from concuragent.budget.remote import account
+from concuragent.context.compact import redact
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Receipt
 from concuragent.contracts.run import RunError
@@ -43,7 +44,8 @@ async def query(
             agent = await cur.fetchone()
         if agent:
             pool = await account(db, key)
-            demo = json.loads(row["plan"])["endpoint"] == "https://offline.invalid"
+            plan = json.loads(row["plan"])
+            demo = plan["endpoint"] == "https://offline.invalid"
             data.update(
                 mode="demo" if demo else "responses",
                 session=agent["session_id"],
@@ -59,6 +61,26 @@ async def query(
                 (key,),
             )
             data["calls"] = [dict(r) for r in calls]
+            if command == "report" and plan.get("business"):
+                # 和回执读自同一事务，取消时可能只有 worker 完成记录。
+                data["task"] = {
+                    "prompt": redact(plan["prompt"]),
+                    "model": plan["model"],
+                    "goal": plan["goal"],
+                    "business": plan["business"],
+                    "input_snapshot": frame.input_snapshot,
+                    "origin": frame.origin,
+                    "created_at": row["created_at"],
+                }
+                records = await db.execute_fetchall(
+                    """SELECT j.id,j.call_id,j.state,j.snapshot,j.result_ref,j.plan_hash,
+                    x.kind,x.profile,c.action_hash
+                    FROM jobs j JOIN experiments x ON x.job_id=j.id
+                    LEFT JOIN calls c ON c.run_id=j.run_id AND CAST(c.turn AS TEXT)=j.call_id
+                    WHERE j.run_id=? ORDER BY j.rowid""",
+                    (key,),
+                )
+                data["records"] = {r["id"]: dict(r) for r in records}
             if frame.job_id:
                 jobs = await db.execute_fetchall(
                     """SELECT j.id,j.state,j.result_ref,j.snapshot,
@@ -92,14 +114,19 @@ async def query(
         items = [Receipt.model_validate_json(entry["receipt"]) for entry in rows]
         if command == "evidence":
             item = next((r for r in items if ref in (str(r.turn), r.ref, r.result_ref)), None)
-            if not item:
+            if item:
+                obj = ref if item.result_ref == ref else item.ref
+            elif ref and await db.execute_fetchall(
+                "SELECT 1 FROM jobs WHERE run_id=? AND state='done' AND result_ref=?", (key, ref)
+            ):
+                obj = ref
+            else:
                 raise RunError("unknown_receipt")
-            obj = ref if item.result_ref == ref else item.ref
             raw = await asyncio.to_thread(get, folder / "objects", obj)
             return {
                 "run_id": key,
                 "ref": obj,
-                "turn": item.turn,
+                "turn": item.turn if item else None,
                 "start": start,
                 "total_lines": len(raw.splitlines() or [""]),
                 "text": page(raw, start, lines),
