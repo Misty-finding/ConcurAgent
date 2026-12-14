@@ -105,7 +105,13 @@ class Agent:
         db, key = self.log.db, self.log.id
         turn = f.turn
         empty = Change(turn)
-        if node != "R11":
+        # 取消发生在后台运行时，先签收 worker 的终态和清理证据。R10 之前
+        # 不启动任何新动作，停止标志也不会触发下一轮模型请求。
+        collecting = self.spec.business and (
+            (node == "R12" and f.waiting == "job")
+            or (node in {"T05", "T06", "R09"} and f.pending and f.pending.tool == "experiment")
+        )
+        if node != "R11" and not collecting:
             await check_cancel(self.log)
             if time.time() > self.deadline:
                 raise RunError("deadline")
