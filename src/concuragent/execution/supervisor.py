@@ -12,6 +12,8 @@ from concuragent.storage.journal import Journal
 PASS_ENV = {
     "PATH",
     "SYSTEMROOT",
+    # Windows Docker CLI 通过此路径发现 Compose v2 插件。
+    "PROGRAMFILES",
     "WINDIR",
     "APPDATA",
     "LOCALAPPDATA",
