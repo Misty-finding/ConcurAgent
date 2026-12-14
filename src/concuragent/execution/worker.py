@@ -48,6 +48,8 @@ def run_trial(home: Path, lease: Lease, row: sqlite3.Row) -> Evidence | Result:
             ).fetchone()
             if not owned:
                 raise RunError("stale_lease")
+            if task and not task[0] and task[1] < time.time() and row["kind"] == "business":
+                raise RunError("deadline")
             return bool(task and (task[0] or task[1] < time.time()))
 
         if row["kind"] == "business":

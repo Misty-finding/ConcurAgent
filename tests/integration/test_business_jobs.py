@@ -106,6 +106,67 @@ def test_cleanup_failure_never_passes(task, monkeypatch):
     assert calls == ["serial"]
 
 
+def test_recovery_cleans_before_cancel_or_changed_inputs(task, monkeypatch):
+    run, job, calls = task
+
+    def crash(*_):
+        raise SystemExit
+
+    monkeypatch.setattr(e.trial, "cleanup", crash)
+    with pytest.raises(SystemExit):
+        run()
+    assert (job / "serial.json").exists() and not (job / "serial.done").exists()
+    released = []
+    monkeypatch.setattr(e.trial, "cleanup", lambda *args: released.append(args))
+    assert run(cancel=True).outcome == "cancelled"
+    owner = (job / "serial.started").read_text()
+    assert released == [(job.parent.parent.name, job, owner)]
+    assert (job / "serial.done").read_text() == owner
+    assert run().outcome == "violated"
+    assert calls == ["serial", "parallel"]
+
+
+def test_receipt_without_attempt_is_never_replayed(task):
+    run, job, calls = task
+    run()
+    (job / "serial.started").unlink()
+    assert run().outcome == "unknown"
+    assert calls == ["serial", "parallel"]
+
+
+def test_never_reap_a_foreign_container_from_a_misplaced_marker(task, monkeypatch):
+    run, job, calls = task
+    (job / "serial.started").write_text(uuid4().hex)
+    monkeypatch.setattr(e.trial, "cleanup", lambda *_: pytest.fail("foreign owner"))
+    result = run()
+    assert not result.cleanup and result.reason == "cleanup_failed" and not calls
+
+
+def test_index_has_interruptible_checks_and_reaps_outside_checkpoint(task, monkeypatch):
+    run, job, calls = task
+    reaped = []
+
+    def interrupted(*_):
+        assert e.checkpoint.get()
+        raise RunError("deadline")
+
+    def reap(path, owner):
+        assert not e.checkpoint.get()
+        reaped.append((path, owner))
+
+    monkeypatch.setattr(e.maven, "index", interrupted)
+    monkeypatch.setattr(e.maven, "reap", reap)
+    assert run().outcome == "timeout" and calls == ["serial"]
+    assert reaped == [(job, job.name)] and not (job / "catalog.pending").exists()
+
+
+def test_live_worker_cannot_be_declared_finished_by_another(task):
+    run, job, calls = task
+    with e.writer(job), pytest.raises(RunError, match="run_busy"):
+        run()
+    assert not calls
+
+
 def test_freeze_plan(monkeypatch):
     from types import SimpleNamespace
 

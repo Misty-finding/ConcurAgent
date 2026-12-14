@@ -88,6 +88,7 @@ def drive(
     dirty: bool = False,
 ) -> Observation:
     env_file = fixtures.allocate(run, owner)
+    phase("")
     name = fixtures.scope(run, owner)
     if dirty:
         fixtures.initialize(work, name, dirty=True)
@@ -95,6 +96,7 @@ def drive(
         fixtures.initialize(work, name)
     if digest((stage / "app.jar").read_bytes()) != bundle.sha:
         raise RunError("jar_changed")
+    phase("")
     launch(image, stage, env_file, owner)
     try:
         ready(stage, owner, lambda: phase(""))
