@@ -15,8 +15,14 @@ def test_lease_recovery_and_scoped_cleanup(tmp_path):
 
     def send(*args, **kwargs):
         events.append(args)
+        if args[0] == "db1" and args[1].startswith("SELECT"):
+            return "0"
+        if args[:2] == ("ACL", "GETUSER"):
+            return ""
+        if args[:2] == ("ACL", "DELUSER") or args[0] == "UNLINK":
+            return "1"
         if args[0] == "--scan":
-            return "foreign:x\n" + args[2][:-1] + "key"
+            return args[2][:-1] + "key" if ("delete_user", name) in events else ""
         return "OK"
 
     def act(drop=False):
