@@ -1,11 +1,13 @@
 """四处受限读取 → 审批 → 真实队列与持久化 worker → 参考编辑与重新验证。"""
 
+import asyncio
 import json
 from pathlib import Path
 
 import pytest
 
 from concuragent.app.control import approve
+from concuragent.app.daemon import Core
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Experiment, Read, Receipt
@@ -181,3 +183,23 @@ def test_business_requires_scope_reads_and_a_current_violation():
         plugin.check(spec, f, Experiment(hypothesis="retry"))
     with pytest.raises(ValueError):
         AgentSpec.model_validate({**spec.model_dump(), "counter": "docker"})
+
+
+async def test_business_rpc_cannot_silently_start_a_lab_job(tmp_path, market):
+    core = Core(tmp_path / "state", market, "demo", "https://offline.invalid", 40000, 8)
+    params = dict(prompt="lock order", client_key="client", business="original")
+    task = await core.dispatch("run.start", params)
+    await asyncio.gather(*core.pending.values())
+    assert await core.dispatch("run.start", params) == task
+    key = task["run_id"]
+    state = await core.dispatch("run.status", {"run_id": key})
+    assert state["status"] == "waiting" and "jobs" not in state
+    assert [row["path"] for row in state["receipts"]] == list(project.FOCUS)
+    await core.dispatch(
+        "approval.resolve",
+        dict(run_id=key, action_hash=state["approval"]["action_hash"], decision="deny"),
+    )
+    await asyncio.gather(*core.pending.values())
+    result = await query(core.home, key)
+    assert result["error"] == "approval_denied" and "jobs" not in result
+    assert len(result["calls"]) == 5 and result["real_requests"] == 0
