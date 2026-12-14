@@ -46,10 +46,18 @@ class Statement(Contract):
 
 def mapper(content: str) -> Statement:
     try:
-        statements = ElementTree.fromstring(content).findall("./update[@id='updateAddLockCount']")
+        root = ElementTree.fromstring(content)
     except ElementTree.ParseError as exc:
         raise RunError("invalid_mapper") from exc
-    if len(statements) != 1:
+    namespace = "cn.bugstack.infrastructure.dao.IGroupBuyOrderDao"
+    if root.tag != "mapper" or root.get("namespace", namespace) != namespace:
+        raise RunError("invalid_mapper")
+    statements = root.findall("./*[@id='updateAddLockCount']")
+    if len(statements) != 1 or statements[0].tag != "update":
         raise RunError("missing_mapper")
     node = statements[0]
-    return Statement(text_hash=digest(ElementTree.tostring(node)), dynamic=bool(len(node)))
+    # CDATA 中的文本替换和自定义脚本语言也不能当成已绑定的静态 SQL。
+    dynamic = bool(len(node)) or "${" in (node.text or "") or "lang" in node.attrib
+    if not dynamic and not (node.text or "").strip():
+        raise RunError("missing_mapper")
+    return Statement(text_hash=digest(ElementTree.tostring(node)), dynamic=dynamic)
