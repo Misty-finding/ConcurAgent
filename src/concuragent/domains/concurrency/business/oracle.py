@@ -37,6 +37,11 @@ class Observation(Contract):
     elapsed_ms: int
     actual: State
     replica: Replica
+    initial: State = EMPTY
+    stock: str = "unknown"
+    reservation: str = "unknown"
+    background_verified: bool = False
+    diagnostic: str = ""
 
     @property
     def threads(self) -> int:
@@ -44,6 +49,8 @@ class Observation(Contract):
 
     @property
     def verdict(self) -> Status:
+        if self.initial != EMPTY or self.diagnostic or "200 0001" in self.responses:
+            return "invalid"
         serial = self.mode == "serial"
         if len(self.responses) != (2 if serial else 16) or not all(
             re.fullmatch("200 [A-Za-z0-9]{4,8}", r) for r in self.responses
@@ -56,6 +63,8 @@ class Observation(Contract):
             return "invalid"
         if not serial and (hits["entry"] != 16 or not 1 <= hits["lock"] <= 16 or self.threads < 2):
             return "invalid"
+        if self.stock != "unknown" and (self.stock, self.reservation) != ("0", "leader"):
+            return "violated"
         if self.actual != EXPECTED or any(r != "200 0000" for r in self.responses):
             return "violated"
         return "passed"

@@ -30,7 +30,7 @@ DEFECT = ANCHOR + """
 
 
 def inject(work: Path) -> None:
-    path, data, _ = prepare(work, Edit(path=REPO, old=ANCHOR, new=DEFECT))
+    path, data, _ = prepare(work.resolve(), Edit(path=REPO, old=ANCHOR, new=DEFECT))
     path.write_bytes(data)
 
 
