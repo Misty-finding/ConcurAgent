@@ -11,6 +11,18 @@
 | ConcurFlow: storage/budget.py | 后续预算阶段 | 原子预留、结算、未知用量独立记录 |
 | ConcurFlow: cct、sandbox、rapid | 后续领域实验 | 动态验收分开记录业务断言与轨迹质量 |
 
+## P4 实际落点
+
+下表只列本轮核对的行为来源。摘要针对当时工作树的原始字节；旧仓有本地变动，提交号不是完整输入。新实现独立运行，不携带旧仓代码树、业务代码、Maven 仓库和私有配置。
+
+| 旧仓、路径及 HEAD | 工作树 SHA-256 | ConcurAgent 落点 |
+|---|---|---|
+| ConcurFlow 95ffd47 · configs/projects/group-buy-lock-contract.md | 577b1ebe773f440e77d24a6ffff71d6be00759d64d058b0bb02f3dda2cdaef02 | business/contract、assets/Drive.java、oracle：单一入口、串行先决、同单号终态 |
+| ConcurFlow 95ffd47 · scripts/validate_group_buy_business.py | 579e56e978834cb60a59f199d5989de67d7492263263daf32a1fd79cb4142a20 | business/fixtures、assets/compat-v1.sql：展示列迁移，保留订单约束 |
+| JarvisAgent 1c265a6 · src/jarvis/core/loop.py | a93dbb6ba093f708c790a0a903166f739fbcbf3f66540efd8a8c368d23beca12 | runtime/agent、session 与 concurrency/plugin：沿用单循环、有限复核和恢复边界 |
+
+JavaParser 的方法、调用与字段候选、MARK 目录在 business/maven 与 assets/Catalog.java。P4 不迁入旧 JVM 采集和 RAPID 算法，详见 [验收边界](p4.md)。
+
 ## 回归基准
 
 - 只读：给定 UTF-8 小型源码，核对展示的原文、行号和文件摘要。越出授权路径、不可读的文件、无依据的回答必须失败。

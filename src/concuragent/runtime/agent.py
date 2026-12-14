@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from concuragent.app.bindings import counter
+from concuragent.app.bindings import experiments
 from concuragent.budget.remote import Charge, Request, account
 from concuragent.context.compact import build
 from concuragent.contracts.agent import AgentSpec, Reply
@@ -92,14 +92,8 @@ class Agent:
             return self.retry(frame, "invalid_tool_arguments")
         if frame.role == "review" and action.tool != "read":
             raise RunError("review_read_only")
-        if isinstance(action, Experiment) and not self.spec.counter:
+        if isinstance(action, Experiment) and not self.spec.experimental:
             raise RunError("experiment_disabled")
-        if self.spec.counter and (
-            isinstance(action, Test)
-            or isinstance(action, Edit)
-            and action.path != "CounterService.java"
-        ):
-            raise RunError("outside_counter_scope")
         if self.spec.goal == "inspect" and action.tool in {"edit", "test", "experiment"}:
             raise RunError("inspect_read_only")
         frame.feedback = ""
@@ -111,7 +105,13 @@ class Agent:
         db, key = self.log.db, self.log.id
         turn = f.turn
         empty = Change(turn)
-        if node != "R11":
+        # 取消发生在后台运行时，先签收 worker 的终态和清理证据。R10 之前
+        # 不启动任何新动作，停止标志也不会触发下一轮模型请求。
+        collecting = self.spec.business and (
+            (node == "R12" and f.waiting == "job")
+            or (node in {"T05", "T06", "R09"} and f.pending and f.pending.tool == "experiment")
+        )
+        if node != "R11" and not collecting:
             await check_cancel(self.log)
             if time.time() > self.deadline:
                 raise RunError("deadline")
@@ -175,19 +175,27 @@ class Agent:
             case "R10":
                 return ("V01" if f.auto_test else self.next_turn(f)), empty
             case "V01":
-                f.verification = counter.assess(f) if self.spec.counter else assess(self.spec, f)
+                f.verification = (
+                    experiments.assess(f, business=bool(self.spec.business))
+                    if self.spec.experimental
+                    else assess(self.spec, f)
+                )
                 if f.verification == "missing_citation":
                     return self.retry(f, "missing_citation"), empty
                 if f.verification == "retest" and not f.check_requested:
                     return "V02", empty
-                if f.verification not in {"cited", "verified"}:
+                if f.verification not in {"cited", "verified"} and not (
+                    self.spec.business
+                    and f.verification == "not_reproduced"
+                    and f.snapshot == f.origin
+                ):
                     raise RunError(f.verification)
                 return ("V03" if self.spec.review else "V04"), empty
             case "V02":
                 f.check_requested = f.auto_test = True
                 f.response = (
                     Experiment(hypothesis="Repeat original contract on the patch")
-                    if self.spec.counter
+                    if self.spec.experimental
                     else Test()
                 ).model_dump_json()
                 return "T01", empty
@@ -211,7 +219,7 @@ class Agent:
                 return "END", empty
             case "R12":
                 if f.waiting == "job":
-                    return "T05", await counter.collect(self.log, f, self.folder)
+                    return "T05", await experiments.collect(self.log, f, self.folder, self.spec)
                 f.waiting = ""
                 target, f.resume_at = f.resume_at, None
                 if not target:
@@ -219,19 +227,8 @@ class Agent:
                 return target, empty
 
         action = ACTION.validate_json(f.response)
-        if self.spec.counter and node == "T01":
-            if isinstance(action, Experiment) and not any(
-                r.tool == "read" and r.path == "CounterService.java" for r in f.history
-            ):
-                raise RunError("read_before_trial")
-            if isinstance(action, Edit) and not any(
-                r.tool == "experiment" and r.exit_code == 1 and r.after == f.origin
-                for r in f.history
-            ):
-                raise RunError("reproduce_before_edit")
-        if self.spec.counter and isinstance(action, Experiment) and node == "T04":
-            await counter.submit(self.log, f, self.spec.counter)
-            return "R12", empty
+        if self.spec.experimental and node == "T01":
+            experiments.check(self.spec, f, action)
         if node in {"T02", "T03", "T04"}:
             restricted = (isinstance(action, Edit) and not f.allow_edit) or (
                 isinstance(action, (Test, Experiment)) and not f.allow_test
@@ -243,4 +240,9 @@ class Agent:
                     f.resume_at = "T02"
                     return "R12", empty
                 f.approved_hash = identity
+        if self.spec.experimental and isinstance(action, Experiment) and node == "T04":
+            if f.action_hash != digest((f.snapshot + action.model_dump_json()).encode()):
+                raise RunError("action_changed")
+            await experiments.submit(self.log, f, self.spec)
+            return "R12", empty
         return await tool_tick(node, f, self.spec.goal, self.folder, action)

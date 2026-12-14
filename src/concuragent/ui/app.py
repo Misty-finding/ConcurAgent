@@ -52,7 +52,10 @@ class ConcurApp(App[None]):
             with Vertical(id="activity"):
                 yield Static("等待任务", id="budget", markup=False)
                 yield RichLog(id="trace", wrap=True, markup=False, max_lines=300)
-        yield Static("/new  /open ID  /repair  /approve  /deny  /resume  /evidence 轮次", id="hint")
+        yield Static(
+            "/new  /open ID  /repair  /business  /approve  /deny  /resume  /evidence 轮次",
+            id="hint",
+        )
         yield Input(placeholder="输入代码问题，按 Enter 发送", id="command")
         yield Footer()
 
@@ -180,13 +183,14 @@ class ConcurApp(App[None]):
             report = await call("report.get", run_id=self.key)
             for r in report["receipts"]:
                 self.say(f"#{r['turn']} {r['tool']} · {r['preview']}")
-        elif command.startswith("/") and command not in {"/repair", "/counter"}:
+        elif command.startswith("/") and command not in {"/repair", "/counter", "/business"}:
             raise RunError("unknown_command")
         else:
             self.say("你  ›  " + text)
             task = await call(
                 "run.start",
-                prompt=arg if command in {"/repair", "/counter"} else text,
+                prompt=arg if command in {"/repair", "/counter", "/business"} else text,
+                business="original" if command == "/business" else None,
                 counter="docker" if command == "/counter" else None,
                 goal="repair" if command == "/repair" else "inspect",
                 client_key=uuid4().hex,

@@ -8,14 +8,17 @@ from concuragent.app.control import patch
 from concuragent.contracts.run import RunError
 from concuragent.domains.concurrency.assertions import evaluate
 from concuragent.domains.concurrency.contracts import Evidence
+from concuragent.reports import business
 from concuragent.reports.session import query
 from concuragent.runtime.session import run_folder
 from concuragent.storage.artifacts import digest, get
 
 
 async def report(home: Path, key: str) -> dict[str, Any]:
-    data = await query(home, key)
+    data = await query(home, key, "report")
     objects = run_folder(home, key) / "objects"
+    if "task" in data:
+        return await asyncio.to_thread(business.compose, data, objects)
     runs = []
     for item in data["receipts"]:
         if item["tool"] != "experiment":
@@ -40,6 +43,8 @@ async def report(home: Path, key: str) -> dict[str, Any]:
 
 
 def markdown(data: dict[str, Any]) -> str:
+    if "task" in data:
+        return business.markdown(data)
     lines = [
         f"# 计数器实验 · {data['status']}",
         "",

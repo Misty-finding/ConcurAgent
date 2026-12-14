@@ -1,6 +1,17 @@
 # ConcurAgent
 
-面向代码分析与并发验证的本地 Agent。P3 已将 Responses 自主任务、审批和会话恢复接入真实 JVM 的计数器验证、修复和回归。
+面向代码分析与并发验证的本地 Agent。通用任务、Java 计数器与拼团锁单共用一个决策循环、审批、预算账本和证据库。长实验交由无模型权限的后台进程执行。
+
+## P4：拼团锁单
+
+需要受信的 group-buy-market 多模块源码、离线编译镜像和专用实验室。先按 [P4 手册](docs/p4.md) 准备环境。下面使用离线决策；实际启动 Spring Boot、发 HTTP 请求并核对数据库。默认等待逐次批准，命令应在仓库根执行。
+
+```powershell
+uv run --locked python scripts/lab.py check
+uv run --locked concuragent business --demo --case original --root $env:CONCURAGENT_BUSINESS_ROOT
+```
+
+只验证同用户同订单重试。负对照在副本注入错误，离线修复是参考逆编辑。用 `concuragent report RUN_ID` 离线重算，不据此推断整个项目安全或存在 JVM 数据竞争。
 
 ## Java 计数器与共享中间件
 

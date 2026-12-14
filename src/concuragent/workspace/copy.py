@@ -6,13 +6,17 @@ from pathlib import Path
 
 from concuragent.contracts.run import RunError
 from concuragent.contracts.tools import READ
-from concuragent.policy.paths import resolve_source
+from concuragent.policy.paths import resolve_source, source_type
 
 SKIP = {"node_modules", "target", "dist", "build", "__pycache__", "venv"}
 
 
 def materialize(
-    root: Path, destination: Path | None = None, *, replacement: tuple[Path, bytes] | None = None
+    root: Path,
+    destination: Path | None = None,
+    *,
+    replacement: tuple[Path, bytes] | None = None,
+    maven: bool = False,
 ) -> str:
     """生成清单指纹；可复制或预演一次修改，绝不写回来源。"""
     root = root.resolve(strict=True)
@@ -32,15 +36,19 @@ def materialize(
         folders[:] = sorted(
             name for name in folders if not name.startswith(".") and name not in SKIP
         )
+        if maven:
+            folders[:] = [
+                n for n in folders if _include((here / n).relative_to(root), directory=True)
+            ]
         for name in [*folders, *sorted(names)]:
             if name.startswith("."):
                 continue
             path = here / name
             if path.is_symlink() or path.is_junction():
                 raise RunError("linked_workspace")
-            if name in folders or path.suffix.lower() not in READ.suffixes:
-                continue
             rel = path.relative_to(root)
+            if name in folders or not source_type(rel) or (maven and not _include(rel)):
+                continue
             source = resolve_source(root, rel.as_posix())
             if replacement and replacement[0] == source:
                 data = replacement[1]
@@ -63,3 +71,19 @@ def materialize(
 
 def _raise(error: OSError) -> None:
     raise error
+
+
+def _include(path: Path, *, directory: bool = False) -> bool:
+    parts = path.parts
+    if parts[0] == "docs":
+        target = Path("docs/dev-ops/sql-bak/2-27-group_buy_market.sql")
+        return path in target.parents if directory else path == target
+    if not directory and path.name == "pom.xml":
+        return len(parts) <= 2
+    if not parts[0].startswith("group-buy-market-"):
+        return False
+    if len(parts) <= 3:
+        return directory and parts[1:] == ("src", "main")[: len(parts) - 1]
+    if parts[3] == "java":
+        return directory or path.suffix == ".java"
+    return parts[3] == "resources" and (directory or path.suffix == ".xml")

@@ -21,7 +21,9 @@ from concuragent.storage.db import database
 
 AGENT_COMMANDS = (
     "ask",
+    "gc",
     "counter",
+    "business",
     "report",
     "approve",
     "deny",
@@ -38,14 +40,19 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
         p = commands.add_parser(name)
         p.add_argument("--state-dir", type=Path)
         p.add_argument("--json", action="store_true")
-        if name in ("ask", "counter", "approve", "deny"):
+        if name in ("ask", "counter", "business", "approve", "deny"):
             p.add_argument("--profile", type=Path)
-        if name in ("ask", "counter", "remember", "sessions"):
+        if name in ("ask", "counter", "business", "remember", "sessions"):
             p.add_argument("--root", type=Path, required=True)
-        if name in ("ask", "counter", "sessions"):
+        if name in ("ask", "counter", "business", "sessions"):
             p.add_argument("--session", default="")
-        if name == "counter":
-            p.add_argument("--backend", choices=("local", "docker"), default="docker")
+        if name in ("counter", "business"):
+            if name == "counter":
+                p.add_argument("--backend", choices=("local", "docker"), default="docker")
+            else:
+                p.add_argument(
+                    "--case", choices=("original", "injected", "dirty"), default="original"
+                )
             p.add_argument("--demo", action="store_true")
             p.add_argument("--model")
             p.add_argument("--tokens", type=int)
@@ -62,6 +69,8 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
             p.add_argument("--turns", type=int, required=True)
             p.add_argument("--max-output", type=int, default=768)
             p.add_argument("--client-key", default="")
+        elif name == "gc":
+            p.add_argument("--days", type=int, default=14)
         elif name == "remember":
             p.add_argument("path")
             p.add_argument("text")
@@ -76,10 +85,14 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
 
 async def agent_command(home: Path, args: argparse.Namespace) -> dict[str, Any]:
     name = args.command
-    if name == "counter":
-        from concuragent.app.counter import counter
+    if name == "gc":
+        from concuragent.storage.gc import collect_orphans
 
-        return await counter(home, args)
+        return {"text": f"已回收缓存与无引用工件：{await collect_orphans(home,args.days)}"}
+    if name in ("counter", "business"):
+        from concuragent.app.experiment import launch
+
+        return await launch(home, args)
     if name == "report":
         result = await report(home, args.run_id)
         return result if args.json else {"text": markdown(result)}

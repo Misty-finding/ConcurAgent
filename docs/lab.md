@@ -13,7 +13,11 @@ up 按需启动 8 个长期服务，初始化 MySQL GTID 主从复制、Redis �
 
 项目用 TOML 引用逻辑服务。bindings 给出网络内 DNS 和项目 / 运行 / 试验范围，不输出密码，不负责建表。两份示例在 configs/projects 下。Redis 客户端要支持 Cluster 和键前缀，不使用 SELECT。业务终态以 MySQL 主库为准，副本读取单独等待 GTID。消息隔离采用独立 vhost。禁止整库清理、把管理凭据放入模型上下文或把普通 JVM 实验连上此网络。
 
-smoke 只为新生成的两个作用域建立同名表、同名逻辑键和同名队列。写主库、读副本，跨 Redis 节点读取并从另一 MQ 节点列队列，结束销毁本次样例。P4 再对真实业务接入限定身份、SQL fixture、后台组件开关和异常回收。
+smoke 只为新生成的两个作用域建立同名表、同名逻辑键和同名队列。写主库、读副本，跨 Redis 节点读取并从另一 MQ 节点列队列，结束销毁本次样例。[P4 业务任务](p4.md) 独立申请每轮租约，无需手动 acquire。
+
+业务身份固定为 configs/projects/group-buy.toml。run 是父任务 ID，trial 是串行或并发阶段的 attempt_id。受信控制端在分配前核查同名库、用户、Redis 三节点 ACL 与键、RabbitMQ 用户和 vhost，不接管已有命名空间。连接文件只交给当前应用容器。Redisson 使用前缀映射和限定的锁通道；应用在 MySQL 主库当前 schema、MQ vhost、Redis ready 键、调度与消费者隔离均检查后才可接收试验请求。
+
+Redis 重启后若成员仍记旧 IP，先执行 up。它只按原成员身份修复连接；身份不符时停止排查。不要重置槽或删除卷。租约开通或回收中断时，本地记录可能只有 LAB_PENDING 标志和绑定。先用 trace、作业目录和容器标签核对归属，确认没有活动 worker，再按原 project/run/attempt 执行 release。清理按作用域可重试；清理失败不作有效判定。不得按目录批量删租约。
 
 ## 让两个应用复用同一套集群
 

@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from concuragent.app.bindings import business
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Action, Edit, Experiment, Read, Recall, Test
@@ -22,10 +23,10 @@ def redact(value: str) -> str:
     )
 
 
-def schemas(repair: bool, review: bool, counter: bool = False) -> list[Json]:
+def schemas(repair: bool, review: bool, experimental: bool = False) -> list[Json]:
     tools = []
     registry: dict[str, type[Action]] = {"read": Read, "recall": Recall, "edit": Edit, "test": Test}
-    if counter:
+    if experimental:
         registry.pop("test")
         registry["experiment"] = Experiment
     for name, model in registry.items():
@@ -56,6 +57,16 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
             "experiment again. Only report a fix after a passing retest. Do not repeat a pass. "
             "If not reproduced or invalid, report limitations without patching."
         )
+    elif spec.business:
+        instructions += (
+            " Test POST lock_market_pay_order, repeated user/order, seed 17. "
+            "Read each source_window once (inclusive lines), then experiment(hypothesis). "
+            "Two serial and 16 concurrent requests (8 workers) must all return 200 0000, "
+            "primary orders, teams and locks must each equal 1; MARK proves path hits only. "
+            "Only for a valid violation, edit one read Java file once and experiment again. "
+            "Keep API, SQL, lock and validation semantics. Never retry an unchanged snapshot. "
+            "On pass or invalid, stop and state scope and uncertainty."
+        )
     elif spec.goal == "repair":
         instructions += (
             " First reproduce via test(expected='fail'), read before edit(old,new), "
@@ -73,6 +84,13 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
         "correction": frame.feedback,
     }
     optional: Json = {} if review else {"notes": frame.notes, "session_history": frame.prior}
+    if spec.business:
+        state["source_windows"] = business.windows(folder / "work")
+        if review:
+            instructions += " Compare serial and concurrent observations, scope and any Java diff. A bounded pass is not proof of safety."
+            state["diffs"] = [
+                redact(get(folder / "objects", r.ref)) for r in frame.history if r.tool == "edit"
+            ]
     needed: list[Json] = []
     old: list[Json] = []
     for r in frame.history:
@@ -128,7 +146,7 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
             "store": False,
             "max_output_tokens": spec.max_output,
             "parallel_tool_calls": False,
-            "tools": schemas(spec.goal == "repair", review, bool(spec.counter)),
+            "tools": schemas(spec.goal == "repair", review, spec.experimental),
         }
         raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
         if len(raw) + 512 + spec.max_output <= limit:

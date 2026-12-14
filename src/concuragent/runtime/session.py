@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from concuragent.app.bindings import business
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Plan
@@ -145,6 +146,8 @@ async def _advance(
                     "not_reproduced",
                     "invalid_experiment",
                     "counter_regression_failed",
+                    "business_regression_failed",
+                    "duplicate_experiment",
                 }
                 else "failed"
             )
@@ -194,10 +197,16 @@ async def execute(
         log = Journal(db, run_id)
         current = await log.load()
         config = json.loads(current["plan"])
+        if config.get("business"):
+            folder = business.native(folder)
         if config.get("counter") and config.get("endpoint") == "https://offline.invalid":
             from concuragent.domains.concurrency.demo import provider as demo
 
             provider = demo()
+        if config.get("business") and config.get("endpoint") == "https://offline.invalid":
+            from concuragent.domains.concurrency.business.demo import provider as business_demo
+
+            provider = business_demo(config["business"])
         with writer(folder):
             while True:
                 row = await log.load()

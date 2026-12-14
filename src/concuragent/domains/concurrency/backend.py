@@ -5,9 +5,14 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 
 from concuragent.contracts.run import RunError
+
+# 只在当前 worker 线程的长命令期间安装取消与租约检查；清理不受影响。
+checkpoint: ContextVar[Callable[[], None] | None] = ContextVar("checkpoint", default=None)
 
 
 def jdk(name: str) -> str:
@@ -51,7 +56,15 @@ def command(args: list[str], cwd: Path, timeout: float = 20) -> bytes:
             ) as proc,
         ):
             end = time.monotonic() + timeout
+            last = 0.0
             while proc.poll() is None:
+                if time.monotonic() - last > 0.25 and (check := checkpoint.get()):
+                    try:
+                        check()
+                    except BaseException:
+                        proc.kill()
+                        raise
+                    last = time.monotonic()
                 if time.monotonic() > end or os.fstat(output.fileno()).st_size > 262144:
                     proc.kill()
                     raise RunError("process_limit")

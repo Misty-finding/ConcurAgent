@@ -1,54 +1,121 @@
-"""计数器领域工具：模型仅提出假设，输入范围、批准和结论由程序控制。"""
+"""两类契约共享作业、审批与回执；观测含义与证据门槛由各自契约定义。"""
 
 import asyncio
 import json
 from pathlib import Path
-from typing import Literal
 
+from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Receipt
+from concuragent.contracts.plan import AgentAction, Edit, Experiment, Read, Receipt, Test
 from concuragent.contracts.run import RunError
 from concuragent.storage.artifacts import digest, get, put
 from concuragent.storage.jobs import JobStore
 from concuragent.storage.journal import Change, Journal
 
+from .assertions import evaluate, schedule
 from .build import profile
-from .contracts import Evidence
+from .business import contract, project, source
+from .contracts import Evidence, Scenario
 
 
-async def submit(log: Journal, f: Frame, backend: Literal["docker", "local"]) -> None:
-    spec = await asyncio.to_thread(profile, backend)
+def check(spec: AgentSpec, f: Frame, action: AgentAction) -> None:
+    required = set(project.FOCUS) if spec.business else {"CounterService.java"}
+    editable = required - {source.XML}
+    if (
+        isinstance(action, Test)
+        or (isinstance(action, Edit) and action.path not in editable)
+        or (spec.business and isinstance(action, Read) and action.path not in required)
+    ):
+        raise RunError("outside_business_scope" if spec.business else "outside_counter_scope")
+    if isinstance(action, Experiment):
+        if required.difference(r.path for r in f.history if r.tool == "read"):
+            raise RunError("read_before_trial")
+        if spec.business and any(
+            r.tool == "experiment" and r.after == f.snapshot for r in f.history
+        ):
+            raise RunError("duplicate_experiment")
+    if isinstance(action, Edit) and (
+        f.snapshot != f.origin
+        or not any(
+            r.tool == "experiment" and r.exit_code == 1 and r.after == f.origin for r in f.history
+        )
+    ):
+        raise RunError("reproduce_before_edit")
+
+
+async def submit(log: Journal, f: Frame, agent: AgentSpec) -> None:
+    spec: Scenario | contract.Business
+    if agent.business:
+        spec = await asyncio.to_thread(contract.plan, agent.business)
+    elif agent.counter:
+        spec = await asyncio.to_thread(profile, agent.counter)
+    else:
+        raise RunError("experiment_disabled")
     plan = spec.model_dump_json()
     if f.experiment_plan and plan != f.experiment_plan:
         raise RunError("experiment_profile_changed")
     f.experiment_plan = plan
     f.job_id = await JobStore(log.db).submit(
-        log.id, str(f.turn), digest(plan.encode()), f.snapshot, profile=plan
+        log.id,
+        str(f.turn),
+        digest(plan.encode()),
+        f.snapshot,
+        profile=plan,
+        kind="business" if agent.business else "counter",
     )
     f.waiting = "job"
     f.resume_at = "T05"
 
 
-async def collect(log: Journal, f: Frame, folder: Path) -> Change:
+async def collect(log: Journal, f: Frame, folder: Path, agent: AgentSpec) -> Change:
     job = await JobStore(log.db).inspect(log.id, f.job_id)
     if job["state"] != "done":
         raise RunError("job_not_finished")
     result_ref = str(job["result_ref"])
     raw = await asyncio.to_thread(get, folder / "objects", result_ref)
-    evidence = Evidence.model_validate_json(raw)
+    evidence: Evidence | contract.Result
+    if agent.business:
+        evidence = contract.Result.model_validate_json(raw)
+        contract.qualify(evidence)
+        observations: object = [
+            dict(
+                mode=s.data.mode,
+                http=len(s.data.responses),
+                ok=s.data.responses.count("200 0000"),
+                primary=s.data.actual.model_dump() if s.data.actual else None,
+                stock=s.data.stock,
+                reservation=s.data.reservation,
+                replica=s.data.replica,
+                threads=s.data.threads,
+                verdict=s.data.verdict,
+            )
+            for s in evidence.trials
+        ]
+    else:
+        evidence = Evidence.model_validate_json(raw)
+        if (
+            evidence.outcome in {"passed", "violated"}
+            and evaluate(evidence.scenario, evidence.trials) != evidence.outcome
+        ):
+            raise RunError("assertion_mismatch")
+        observations = [[t.mode, t.seed, t.completed, t.actual] for t in evidence.trials]
     if (
         evidence.snapshot != f.snapshot
         or evidence.job_id != f.job_id
         or evidence.contract_hash != digest(f.experiment_plan.encode())
+        or evidence.scenario.model_dump_json() != f.experiment_plan
+        or job["plan_hash"] != evidence.contract_hash
+        or job["snapshot"] != f.snapshot
     ):
         raise RunError("experiment_mismatch")
     summary = json.dumps(
         {
             "outcome": evidence.outcome,
             "reason": evidence.reason,
-            "requests": 24,
-            "workers": 8,
-            "observations": [[t.mode, t.seed, t.completed, t.actual] for t in evidence.trials],
+            "requests": evidence.scenario.requests,
+            "workers": evidence.scenario.threads,
+            "cleanup": evidence.cleanup,
+            "observations": observations,
         },
         separators=(",", ":"),
     )
@@ -65,6 +132,7 @@ async def collect(log: Journal, f: Frame, folder: Path) -> Change:
         result_ref=result_ref,
         passed=valid and evidence.outcome == "passed",
         suite=evidence.contract_hash,
+        hypothesis=Experiment.model_validate_json(f.response).hypothesis,
         exit_code=int(evidence.outcome == "violated") if valid else 2,
         tests_run=len(evidence.trials),
     )
@@ -73,11 +141,20 @@ async def collect(log: Journal, f: Frame, folder: Path) -> Change:
     return Change(turn=f.turn, wake_job=f.job_id)
 
 
-def assess(f: Frame) -> str:
+def assess(f: Frame, *, business: bool = False) -> str:
     results = [r for r in f.history if r.tool == "experiment"]
     if not results or results[-1].exit_code == 2:
         return "invalid_experiment"
     first, last = results[0], results[-1]
+    count = (
+        2
+        if business
+        else (
+            len(schedule(Scenario.model_validate_json(f.experiment_plan)))
+            if f.experiment_plan
+            else None
+        )
+    )
     if first.before != f.origin or first.exit_code != 1 or f.origin == f.snapshot:
         return "not_reproduced" if first.exit_code == 0 else "missing_failure_or_patch"
     if last.after != f.snapshot:
@@ -86,7 +163,7 @@ def assess(f: Frame) -> str:
         not last.passed
         or not first.suite
         or first.suite != last.suite
-        or not first.tests_run == last.tests_run == 6
+        or not first.tests_run == last.tests_run == count
     ):
-        return "counter_regression_failed"
+        return "business_regression_failed" if business else "counter_regression_failed"
     return "verified"

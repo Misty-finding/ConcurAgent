@@ -2,18 +2,17 @@
 
 import argparse
 import json
-import os
 import secrets
 import subprocess
 import time
 from pathlib import Path
 
-from lab_lease import lease, setup_redis
-
+from concuragent.infra.lab import check, compose, mq, redis, sql
+from concuragent.infra.lease import lease, setup_redis
 from concuragent.infra.profiles import Project
 
 ROOT = Path(__file__).resolve().parents[1]
-LAB = ROOT / "infra/lab"
+
 ENV = ROOT / ".concuragent" / "lab.env"
 MQ = "registry.cn-hangzhou.aliyuncs.com/xfg-studio/rabbitmq:3.12.9"
 
@@ -32,42 +31,6 @@ def initialize() -> None:
             stream.write("\n".join(lines) + "\n")
 
 
-def compose(*args: str, stdin: str = "", timeout: int = 60) -> str:
-    cmd = ["docker", "compose", "--env-file", str(ENV), "-f", str(LAB / "compose.yaml"), *args]
-    result = subprocess.run(
-        cmd,
-        input=stdin,
-        capture_output=True,
-        timeout=timeout,
-        encoding="utf-8",
-        errors="replace",
-        env={k: v for k, v in os.environ.items() if not k.startswith(("LAB_", "COMPOSE_"))},
-    )
-    if result.returncode:
-        raise RuntimeError(f"lab {args[0]} failed: {result.stderr[:300]}")
-    return result.stdout.strip()
-
-
-def sql(service: str, statement: str) -> str:
-    return compose(
-        "exec",
-        "-T",
-        service,
-        "sh",
-        "-ec",
-        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -N -B',
-        stdin=statement,
-    )
-
-
-def redis(*args: str, node: str = "redis1") -> str:
-    return compose("exec", "-T", node, "redis-cli", "--raw", "-c", *args)
-
-
-def mq(*args: str, node: str = "mq1") -> str:
-    return compose("exec", "-T", node, "rabbitmqctl", "-q", *args)
-
-
 def bootstrap() -> None:
     if not sql("db2", "SHOW REPLICA STATUS;"):
         password = dict(line.split("=", 1) for line in ENV.read_text().splitlines())["LAB_REPLICA"][
@@ -84,11 +47,7 @@ def bootstrap() -> None:
             f"CHANGE REPLICATION SOURCE TO SOURCE_HOST='db1', SOURCE_USER='lab_repl',"
             f"SOURCE_PASSWORD='{password}', GET_SOURCE_PUBLIC_KEY=1,SOURCE_AUTO_POSITION=1; START REPLICA;",
         )
-    if "cluster_slots_assigned:0\n" in redis("CLUSTER", "INFO"):
-        nodes = [
-            compose("exec", "-T", f"redis{i}", "hostname", "-i") + ":6379" for i in range(1, 4)
-        ]
-        redis("--cluster", "create", *nodes, "--cluster-yes")
+    connect_redis()
     for node in ("mq2", "mq3"):
         if "rabbit@mq1" not in mq("eval", "rabbit_mnesia:cluster_nodes(all).", node=node):
             mq("stop_app", node=node)
@@ -96,22 +55,21 @@ def bootstrap() -> None:
             mq("start_app", node=node)
 
 
-def check() -> None:
-    states = sql(
-        "db2",
-        "SELECT SERVICE_STATE FROM performance_schema.replication_connection_status "
-        "UNION ALL SELECT SERVICE_STATE FROM performance_schema.replication_applier_status;",
-    )
-    if states.splitlines() != ["ON", "ON"] or sql("db2", "SELECT @@read_only;") != "1":
-        raise RuntimeError("mysql replica not ready")
-    for i in (1, 2, 3):
-        info = redis("CLUSTER", "INFO", node=f"redis{i}").splitlines()
-        if not {"cluster_state:ok", "cluster_slots_ok:16384", "cluster_size:3"}.issubset(info):
-            raise RuntimeError("redis cluster not ready")
-    nodes = mq("eval", "rabbit_mnesia:cluster_nodes(running).")
-    if not all(f"rabbit@mq{i}" in nodes for i in (1, 2, 3)):
-        raise RuntimeError("rabbitmq cluster not ready")
-    print("MySQL primary + replica ON; Redis 3 masters / 16384 slots; RabbitMQ 3 running")
+def connect_redis() -> None:
+    """Desktop 重启后地址可能变化。只重连原集群成员，绝不重置槽位。"""
+    nodes = {f"redis{i}": compose("exec", "-T", f"redis{i}", "hostname", "-i") for i in range(1, 4)}
+    tables = [redis("CLUSTER", "NODES", node=n).splitlines() for n in nodes]
+    ids = [{line.split()[0] for line in rows} for rows in tables]
+    if all(len(rows) == 1 and len(rows[0].split()) == 8 for rows in tables):
+        redis("--cluster", "create", *(ip + ":6379" for ip in nodes.values()), "--cluster-yes")
+        return
+    if len(ids[0]) != 3 or not ids[0] == ids[1] == ids[2]:
+        raise RuntimeError("inconsistent redis membership")
+    for node in nodes:
+        if "cluster_state:ok" not in redis("CLUSTER", "INFO", node=node).splitlines():
+            for peer, ip in nodes.items():
+                if node != peer:
+                    redis("CLUSTER", "MEET", ip, "6379", node=node)
 
 
 def create(scope: str) -> None:
@@ -179,6 +137,8 @@ def smoke() -> None:
 
 
 def main() -> None:
+    if Path.cwd() != ROOT:
+        raise RuntimeError("run lab from repository root")
     parser = argparse.ArgumentParser(description="管理共享实验室，不操作已有业务容器")
     parser.add_argument(
         "command", choices=("up", "stop", "check", "smoke", "bindings", "acquire", "release")

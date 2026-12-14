@@ -70,3 +70,4 @@ class Receipt(Action):
     passed: bool | None = None
     job_id: str | None = None
     result_ref: str | None = None
+    hypothesis: str = ""
