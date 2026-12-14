@@ -84,16 +84,31 @@ def bootstrap() -> None:
             f"CHANGE REPLICATION SOURCE TO SOURCE_HOST='db1', SOURCE_USER='lab_repl',"
             f"SOURCE_PASSWORD='{password}', GET_SOURCE_PUBLIC_KEY=1,SOURCE_AUTO_POSITION=1; START REPLICA;",
         )
-    if "cluster_slots_assigned:0\n" in redis("CLUSTER", "INFO"):
-        nodes = [
-            compose("exec", "-T", f"redis{i}", "hostname", "-i") + ":6379" for i in range(1, 4)
-        ]
-        redis("--cluster", "create", *nodes, "--cluster-yes")
+    connect_redis()
     for node in ("mq2", "mq3"):
         if "rabbit@mq1" not in mq("eval", "rabbit_mnesia:cluster_nodes(all).", node=node):
             mq("stop_app", node=node)
             mq("join_cluster", "rabbit@mq1", node=node)
             mq("start_app", node=node)
+
+
+def connect_redis() -> None:
+    """Desktop 重启后地址可能变化。只重连原集群成员，绝不重置槽位。"""
+    nodes = {
+        f"redis{i}": compose("exec", "-T", f"redis{i}", "hostname", "-i") for i in range(1, 4)
+    }
+    tables = [redis("CLUSTER", "NODES", node=n).splitlines() for n in nodes]
+    ids = [{line.split()[0] for line in rows} for rows in tables]
+    if all(len(rows) == 1 and len(rows[0].split()) == 8 for rows in tables):
+        redis("--cluster", "create", *(ip + ":6379" for ip in nodes.values()), "--cluster-yes")
+        return
+    if len(ids[0]) != 3 or not ids[0] == ids[1] == ids[2]:
+        raise RuntimeError("inconsistent redis membership")
+    for node in nodes:
+        if "cluster_state:ok" not in redis("CLUSTER", "INFO", node=node).splitlines():
+            for peer, ip in nodes.items():
+                if node != peer:
+                    redis("CLUSTER", "MEET", ip, "6379", node=node)
 
 
 def check() -> None:
