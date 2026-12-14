@@ -13,19 +13,44 @@ def test_java_anchors_and_source_drift(tmp_path, monkeypatch):
     for name, line in [
         (m.LOCK, "repository.lockOutTradeNo(discount.getOutTradeNo());"),
         (m.ENTRY, "if (requestDTO == null) {"),
+        (m.REPO, "groupBuyOrderDao.updateAddLockCount(teamId);"),
     ]:
         p = tmp_path / name
         p.parent.mkdir(parents=True)
         p.write_text("void m() {\n" + line + "\n}")
-    raw = "entry 2 lockMarketPayOrder\nlock 2 lockOutTradeNo,getOutTradeNo"
+    raw = "\n".join(
+        [
+            "entry\t2\tMarketTradeController\tlockMarketPayOrder\t1\t3\tlockMarketPayOrder@2\t-",
+            "lock\t2\tTradeLockOrderService\tlockMarketPayOrder\t1\t3\tlockOutTradeNo@2,getOutTradeNo@2\trepository@1",
+            "candidate\t0\tTradeRepository\tlockOutTradeNo\t1\t3\tgetLock@2\tredisService@1",
+            "candidate\t0\tTradeRepository\tqueryMarketPayOrderEntityByOutTradeNo\t1\t3\tgetTeamId@2\t-",
+            "candidate\t0\tTradeRepository\tlockMarketPayOrder\t1\t3\tupdateAddLockCount@2\tgroupBuyOrderDao@1",
+        ]
+    )
 
     def command(args, cwd, timeout):
-        assert "--network=none" in args and "java" in args
+        assert "--network=none" in args and "java" in args and args[-1] == m.REPO
         return raw.encode()
 
     monkeypatch.setattr(m, "command", command)
     anchors = m.index("test", tmp_path, stage, "a" * 32)
-    assert anchors[1].calls[0] == "lockOutTradeNo"
+    assert "lockOutTradeNo" in anchors[1].calls
+    repo = anchors[1].methods[-1]
+    assert repo.sites == ("updateAddLockCount@2",) and repo.fields == ("groupBuyOrderDao@1",)
+    with pytest.raises(RunError, match="invalid_catalog"):
+        m.catalog(tmp_path, raw.replace("TradeRepository", "OtherClass"))
+
+    original = (tmp_path / m.ENTRY).read_bytes()
+    for change in (
+        {"mark": 'lock");doSomething();//'},
+        {"path": m.REPO},
+        {"mapped_line": 5},
+        {"line": 3, "mapped_line": 4},
+        {"source_hash": anchors[0].source_hash},
+    ):
+        with pytest.raises(RunError, match="probe_drift"):
+            m.instrument(tmp_path, [anchors[0], anchors[1].model_copy(update=change)])
+        assert (tmp_path / m.ENTRY).read_bytes() == original
     m.instrument(tmp_path, anchors)
     assert "CA_MARK entry" in (tmp_path / m.ENTRY).read_text().splitlines()[1]
     with pytest.raises(RunError, match="probe_drift"):

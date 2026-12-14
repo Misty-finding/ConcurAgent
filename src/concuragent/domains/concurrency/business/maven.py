@@ -6,13 +6,15 @@ import zipfile
 from pathlib import Path
 
 from concuragent.contracts.run import RunError
+from concuragent.contracts.tools import ReadError
 from concuragent.memory.experience import ProfileMemory
+from concuragent.policy.paths import resolve_source
 from concuragent.storage.artifacts import digest
 from concuragent.workspace.copy import materialize
 
 from ..backend import command
 from ..contracts import Contract
-from .source import APP, ENTRY, LOCK
+from .source import APP, ENTRY, LOCK, REPO
 
 ASSETS = Path(__file__).with_name("assets")
 BOOT = APP + "java/cn/bugstack/"
@@ -48,6 +50,21 @@ def overlay(root: Path) -> None:
     path.write_text(content, encoding="utf8", newline="\n")
 
 
+TARGETS = (
+    ("entry", ENTRY, "if (requestDTO == null) {"),
+    ("lock", LOCK, "repository.lockOutTradeNo(discount.getOutTradeNo());"),
+)
+
+
+class Method(Contract):
+    owner: str
+    method: str
+    start: int
+    end: int
+    sites: tuple[str, ...]
+    fields: tuple[str, ...]
+
+
 class Anchor(Contract):
     path: str
     mark: str
@@ -55,24 +72,52 @@ class Anchor(Contract):
     source_hash: str
     calls: tuple[str, ...]
     mapped_line: int
+    methods: tuple[Method, ...] = ()
+
+
+def _method(row: str, mark: str, path: str, name: str, size: int) -> tuple[int, Method]:
+    role, number, owner, method, start, end, sites, fields = row.split("\t")
+    item = Method(
+        owner=owner,
+        method=method,
+        start=int(start),
+        end=int(end),
+        sites=tuple(sites.split(",")),
+        fields=() if fields == "-" else tuple(fields.split(",")),
+    )
+    index = int(number)
+    if (
+        (role, owner, method) != (mark, Path(path).stem, name)
+        or not 1 <= item.start <= item.end <= size
+        or (index != 0 if role == "candidate" else not item.start <= index <= item.end)
+        or any(not re.fullmatch(r"[\w$]+@[1-9]\d*", s) for s in (*item.fields, *item.sites))
+    ):
+        raise RunError("invalid_catalog")
+    return index, item
+
+
+def _target(data: bytes, index: int, target: str) -> None:
+    lines = data.splitlines()
+    if not 1 <= index <= len(lines) or lines[index - 1].strip() != target.encode():
+        raise RunError("probe_drift")
 
 
 def catalog(root: Path, raw: str) -> list[Anchor]:
+    rows = raw.splitlines()
+    repo = (root / REPO).read_bytes()
+    candidates = tuple(
+        _method(row, "candidate", REPO, name, len(repo.splitlines()))[1]
+        for row, name in zip(
+            rows[2:],
+            ("lockOutTradeNo", "queryMarketPayOrderEntityByOutTradeNo", "lockMarketPayOrder"),
+            strict=True,
+        )
+    )
     out = []
-    for line, (mark, path, target) in zip(
-        raw.splitlines(),
-        [
-            ("entry", ENTRY, "if (requestDTO == null) {"),
-            ("lock", LOCK, "repository.lockOutTradeNo(discount.getOutTradeNo());"),
-        ],
-        strict=True,
-    ):
-        key, number, calls = line.split()
+    for row, (mark, path, target) in zip(rows[:2], TARGETS, strict=True):
         data = (root / path).read_bytes()
-        index = int(number)
-        lines = data.decode("utf8").splitlines()
-        if key != mark or not 1 <= index <= len(lines) or lines[index - 1].strip() != target:
-            raise RunError("probe_drift")
+        index, method = _method(row, mark, path, "lockMarketPayOrder", len(data.splitlines()))
+        _target(data, index, target)
         out.append(
             Anchor(
                 path=path,
@@ -80,22 +125,33 @@ def catalog(root: Path, raw: str) -> list[Anchor]:
                 line=index,
                 mapped_line=index + 1,
                 source_hash=digest(data),
-                calls=tuple(calls.split(",")),
+                calls=tuple(sorted({site.split("@")[0] for site in method.sites})),
+                methods=(method, *candidates) if mark == "lock" else (method,),
             )
         )
     return out
 
 
 def instrument(root: Path, anchors: list[Anchor]) -> None:
-    for a in anchors:
-        p = root / a.path
+    # 必须先核对整个目录，再修改任一文件；不拼接外部输入作为 Java 语句。
+    if [(a.mark, a.path) for a in anchors] != [(k, p) for k, p, _ in TARGETS]:
+        raise RunError("probe_drift")
+    patches = []
+    for a, (mark, path, target) in zip(anchors, TARGETS, strict=True):
+        try:
+            p = resolve_source(root, path)
+        except ReadError as exc:
+            raise RunError("probe_drift") from exc
         data = p.read_bytes()
-        if digest(data) != a.source_hash:
+        if digest(data) != a.source_hash or a.mapped_line != a.line + 1:
             raise RunError("probe_drift")
+        _target(data, a.line, target)
         lines = data.splitlines(keepends=True)
-        probe = f'        System.out.println("CA_MARK {a.mark} " + Thread.currentThread().getId());'
+        probe = f'        System.out.println("CA_MARK {mark} " + Thread.currentThread().getId());'
         lines.insert(a.line - 1, probe.encode() + b"\n")
-        p.write_bytes(b"".join(lines))
+        patches.append((p, b"".join(lines)))
+    for path_to_write, patched in patches:
+        path_to_write.write_bytes(patched)
 
 
 def isolated(image: str, source: Path, out: Path, owner: str, *args: str) -> str:
@@ -148,6 +204,7 @@ def index(image: str, work: Path, stage: Path, owner: str) -> list[Anchor]:
         "/out/Catalog.java",
         ENTRY,
         LOCK,
+        REPO,
     )
     return catalog(work, raw)
 
