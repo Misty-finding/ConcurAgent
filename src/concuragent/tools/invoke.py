@@ -5,7 +5,16 @@ import os
 from pathlib import Path
 
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import AgentAction, Edit, Read, Receipt, Test, ToolAction
+from concuragent.contracts.plan import (
+    AgentAction,
+    Edit,
+    Experiment,
+    Read,
+    Receipt,
+    Test,
+    ToolAction,
+    check_tool,
+)
 from concuragent.contracts.run import RunError
 from concuragent.contracts.tools import ReadRequest
 from concuragent.execution.local import run_tests
@@ -24,7 +33,8 @@ def page(text: str, start: int, lines: int) -> str:
     return "\n".join(parts[start - 1 : start - 1 + lines])
 
 
-def authorize(work: Path, action: AgentAction, frame: Frame) -> None:
+def authorize(work: Path, action: AgentAction, frame: Frame, goal: str = "repair") -> None:
+    check_tool(action, goal, frame.role == "review", isinstance(action, Experiment))
     if isinstance(action, (Read, Edit)):
         resolve_source(work, action.path)
     if isinstance(action, Edit):
@@ -39,8 +49,9 @@ def authorize(work: Path, action: AgentAction, frame: Frame) -> None:
         raise RunError("test_not_authorized")
 
 
-def stage(folder: Path, action: AgentAction, frame: Frame) -> None:
+def stage(folder: Path, action: AgentAction, frame: Frame, goal: str = "repair") -> None:
     """T03 冻结请求和补丁预期结果。先提交本步状态，再触碰工作副本。"""
+    check_tool(action, goal, frame.role == "review", isinstance(action, Experiment))
     work = folder / "work"
     if materialize(work) != frame.snapshot:
         raise RunError("stale_workspace")
@@ -85,8 +96,9 @@ def _test_once(folder: Path, frame: Frame, action: Test) -> Receipt:
     return receipt
 
 
-async def invoke(folder: Path, action: ToolAction, frame: Frame) -> Receipt:
+async def invoke(folder: Path, action: ToolAction, frame: Frame, goal: str = "repair") -> Receipt:
     """T04 只执行已冻结的动作。重启时比对 T03 保存的前、后摘要。"""
+    check_tool(action, goal, frame.role == "review", False)
     work = folder / "work"
     objects = folder / "objects"
     current = await asyncio.to_thread(materialize, work)

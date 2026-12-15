@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from concuragent.contracts.run import RunError
+
 
 class Action(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -44,6 +46,32 @@ class Experiment(Action):
 
 
 AgentAction = Annotated[Read | Edit | Test | Recall | Experiment, Field(discriminator="tool")]
+
+
+def registry(goal: str, review: bool, experimental: bool) -> dict[str, type[Action]]:
+    tools: dict[str, type[Action]] = {"read": Read}
+    if review:
+        return tools
+    tools["recall"] = Recall
+    if goal == "repair":
+        tools["edit"] = Edit
+        if not experimental:
+            tools["test"] = Test
+    if experimental and goal in {"repair", "diagnose"}:
+        tools["experiment"] = Experiment
+    return tools
+
+
+def check_tool(action: AgentAction, goal: str, review: bool, experimental: bool) -> None:
+    if registry(goal, review, experimental).get(action.tool) is type(action):
+        return
+    if review:
+        raise RunError("review_read_only")
+    if goal == "inspect":
+        raise RunError("inspect_read_only")
+    if goal == "diagnose":
+        raise RunError("diagnosis_read_only")
+    raise RunError("experiment_disabled" if isinstance(action, Experiment) else "tool_disabled")
 
 
 class Plan(Action):

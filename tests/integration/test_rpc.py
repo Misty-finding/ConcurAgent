@@ -99,3 +99,23 @@ async def test_demo_counter_requires_explicit_experiment_approval(tmp_path):
         await asyncio.gather(*core.pending.values())
         result = await client.call("run.status", run_id=key)
         assert result["error"] == "approval_denied" and "jobs" not in result
+
+
+async def test_domain_rpc_explicit_inspect_and_repair_rejection(tmp_path):
+    core = Core(tmp_path, ROOT.parent / "counter", "demo", "https://offline.invalid", 40000, 8)
+    async with Server(tmp_path, core.dispatch):
+        client = Client(tmp_path)
+        for domain in ({"counter": "docker"}, {"business": "original"}):
+            with pytest.raises(RunError, match="concurrency_repair_disabled"):
+                await client.call(
+                    "run.start", prompt="fix", client_key="denied", goal="repair", **domain
+                )
+        assert not core.pending
+        task = await client.call(
+            "run.start", prompt="inspect", client_key="static", counter="docker", goal="inspect"
+        )
+        await asyncio.gather(*core.pending.values())
+        result = await client.call("run.status", run_id=task["run_id"])
+        assert result["status"] == "completed" and result["verification"] == "cited"
+        assert [r["tool"] for r in result["receipts"]] == ["read"]
+        assert "approval" not in result and "jobs" not in result

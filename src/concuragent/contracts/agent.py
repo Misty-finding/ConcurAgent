@@ -10,7 +10,7 @@ from concuragent.contracts.plan import Action
 
 class AgentSpec(Action):
     prompt: str = Field(min_length=1, max_length=8000)
-    goal: Literal["inspect", "repair"] = "inspect"
+    goal: Literal["inspect", "repair", "diagnose"] = "inspect"
     model: str = Field(min_length=1, max_length=120)
     endpoint: str = "https://api.openai.com/v1"
     max_output: int = Field(default=1024, ge=64, le=8192)
@@ -25,9 +25,20 @@ class AgentSpec(Action):
     def experimental(self) -> bool:
         return bool(self.counter or self.business)
 
+    @model_validator(mode="before")
+    @classmethod
+    def default_goal(cls, data: object) -> object:
+        if (
+            isinstance(data, dict)
+            and "goal" not in data
+            and (data.get("counter") or data.get("business"))
+        ):
+            return {**data, "goal": "diagnose"}
+        return data
+
     @model_validator(mode="after")
     def check_domain(self) -> "AgentSpec":
-        if self.business and (self.counter or self.goal != "repair"):
+        if (self.business and self.counter) or (self.goal == "diagnose" and not self.experimental):
             raise ValueError("invalid_experiment_profile")
         return self
 

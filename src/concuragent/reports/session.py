@@ -8,10 +8,13 @@ from typing import Any
 from concuragent.budget.ledger import usage
 from concuragent.budget.remote import account
 from concuragent.context.compact import redact
+from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Receipt
 from concuragent.contracts.run import RunError
 from concuragent.observability.metrics import summarize
+from concuragent.policy.approvals import task_identity
+from concuragent.reports import diagnosis
 from concuragent.runtime.session import run_folder
 from concuragent.storage.artifacts import get
 from concuragent.storage.db import database
@@ -61,7 +64,40 @@ async def query(
                 (key,),
             )
             data["calls"] = [dict(r) for r in calls]
-            if command == "report" and plan.get("business"):
+            if command == "report" and frame.diagnosis_ref and plan["goal"] != "diagnose":
+                raise RunError("task_changed")
+            if command == "report" and plan["goal"] == "diagnose":
+                (session,) = await db.execute_fetchall(
+                    "SELECT project FROM sessions WHERE id=?", (agent["session_id"],)
+                )
+                if agent["goal_hash"] != task_identity(
+                    session["project"],
+                    row["plan"],
+                    pool["token_limit"],
+                    pool["turn_limit"],
+                    False,
+                    False,
+                ):
+                    raise RunError("task_changed")
+                decision, evidence = await diagnosis.recompute(
+                    log, folder, AgentSpec.model_validate(plan), frame, row["status"] == "completed"
+                )
+                data.update(decision.model_dump(mode="json"))
+                data.update(evidence)
+                data.update(
+                    answer=decision.summary,
+                    review="",
+                    diagnosis_ref=frame.diagnosis_ref,
+                    recomputed=decision.findings[0].verdict,
+                    task={
+                        "goal": "diagnose",
+                        "business": plan.get("business"),
+                        "counter": plan.get("counter"),
+                    },
+                )
+            elif command == "report" and plan["goal"] == "inspect":
+                data["inspection"] = True
+            elif command == "report" and plan.get("business") and plan["goal"] == "repair":
                 # 和回执读自同一事务，取消时可能只有 worker 完成记录。
                 data["task"] = {
                     "prompt": redact(plan["prompt"]),
@@ -116,6 +152,8 @@ async def query(
             item = next((r for r in items if ref in (str(r.turn), r.ref, r.result_ref)), None)
             if item:
                 obj = ref if item.result_ref == ref else item.ref
+            elif ref and ref == frame.diagnosis_ref:
+                obj = ref
             elif ref and await db.execute_fetchall(
                 "SELECT 1 FROM jobs WHERE run_id=? AND state='done' AND result_ref=?", (key, ref)
             ):

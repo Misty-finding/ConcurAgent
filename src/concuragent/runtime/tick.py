@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import AgentAction, Experiment, Plan
+from concuragent.contracts.plan import AgentAction, Experiment, Plan, check_tool
 from concuragent.contracts.run import RunError
 from concuragent.model.plan import decode, packet_cost, scripted_response
 from concuragent.runtime.finish import check_goal
@@ -79,19 +79,18 @@ async def tool_tick(
     change = Change(turn=frame.turn)
     match node:
         case "T01":
-            if goal == "inspect" and action.tool == "edit":
-                raise RunError("inspect_read_only")
+            check_tool(action, goal, frame.role == "review", isinstance(action, Experiment))
             return "T02", change
         case "T02":
-            await asyncio.to_thread(authorize, work, action, frame)
+            await asyncio.to_thread(authorize, work, action, frame, goal)
             return "T03", change
         case "T03":
-            await asyncio.to_thread(stage, folder, action, frame)
+            await asyncio.to_thread(stage, folder, action, frame, goal)
             return "T04", change
         case "T04":
             if isinstance(action, Experiment):
                 raise RunError("missing_job_host")
-            frame.pending = await invoke(folder, action, frame)
+            frame.pending = await invoke(folder, action, frame, goal)
             return "T05", change
         case "T05" | "T06":
             item = frame.pending

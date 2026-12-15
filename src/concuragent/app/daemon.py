@@ -9,6 +9,7 @@ from concuragent.app.control import approve, cancel, sessions
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.run import RunError
 from concuragent.model.responses import Responses
+from concuragent.reports.experiment import report
 from concuragent.reports.session import query
 from concuragent.runtime.session import execute
 from concuragent.runtime.start import start_agent
@@ -88,16 +89,19 @@ class Core:
         if method == "run.start":
             counter = p.get("counter")
             business = p.get("business")
+            goal = p.get("goal", "diagnose" if counter or business else "inspect")
+            if (counter or business) and goal == "repair":
+                raise RunError("concurrency_repair_disabled")
             spec = AgentSpec(
                 model=self.model,
                 endpoint=self.url,
                 prompt=p["prompt"],
-                goal="repair" if counter or business else p.get("goal", "inspect"),
+                goal=goal,
                 counter=counter,
                 business=business,
                 seconds=1800 if business else 600,
                 session=p.get("session", ""),
-                review=bool(counter or business) or p.get("review", False),
+                review=p.get("review", False),
             )
             if not p.get("client_key"):
                 raise RunError("missing_client_key")
@@ -149,7 +153,9 @@ class Core:
             trace["active"] = key in self.pending
             trace["worker_error"] = self.errors.get(key)
             return trace
-        if method in {"report.get", "run.status", "budget.get"}:
+        if method == "report.get":
+            return await report(self.home, key)
+        if method in {"run.status", "budget.get"}:
             return await query(self.home, key)
         raise RunError("method_not_found")
 

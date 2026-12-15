@@ -24,11 +24,15 @@ CASES = {
 
 def _load(objects: Path, data: Json, row: Json) -> Json:
     result = Result.model_validate_json(get(objects, row["result_ref"]))
+    return describe(result, data["run_id"], data["task"]["business"], row)
+
+
+def describe(result: Result, run_id: str, case: str, row: Json) -> Json:
     if (
         result.job_id != row["id"]
         or result.snapshot != row["snapshot"]
         or result.contract_hash != row["plan_hash"]
-        or result.scenario.case != data["task"]["business"]
+        or result.scenario.case != case
         or result.scenario.model_dump_json() != row["profile"]
         or row["kind"] != "business"
     ):
@@ -41,7 +45,7 @@ def _load(objects: Path, data: Json, row: Json) -> Json:
     job["result_ref"] = row["result_ref"]
     for trial, sample in zip(job["trials"], result.trials, strict=True):
         if (
-            sample.scope != project.namespace(data["run_id"], sample.attempt_id)
+            sample.scope != project.namespace(run_id, sample.attempt_id)
             or sample.snapshot != result.snapshot
             or sample.contract_hash != result.contract_hash
         ):
@@ -148,7 +152,7 @@ def compose(data: Json, objects: Path) -> Json:
     }
 
 
-def _triple(value: Json | None) -> str:
+def triple(value: Json | None) -> str:
     if value is None:
         return "未执行"
     return f"({value['orders']}, {value['teams']}, {value['locks']})"
@@ -198,7 +202,7 @@ def _experiment(job: Json) -> list[str]:
                 f"- HTTP / 业务码：{responses or '无回执'}",
                 f"- MARK：entry {trial['entry_hits']}，lock {trial['lock_hits']}，"
                 f"入口线程 {trial['threads']}",
-                f"- MySQL 主库 {_triple(obs['initial'])} → {_triple(obs['actual'])} · "
+                f"- MySQL 主库 {triple(obs['initial'])} → {triple(obs['actual'])} · "
                 f"GTID 副本 {obs['replica']}",
                 f"- Redis stock={obs['stock']}，reservation={obs['reservation']}",
                 "",

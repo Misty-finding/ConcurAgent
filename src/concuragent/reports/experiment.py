@@ -8,7 +8,7 @@ from concuragent.app.control import patch
 from concuragent.contracts.run import RunError
 from concuragent.domains.concurrency.assertions import evaluate
 from concuragent.domains.concurrency.contracts import Evidence
-from concuragent.reports import business
+from concuragent.reports import business, diagnosis
 from concuragent.reports.session import query
 from concuragent.runtime.session import run_folder
 from concuragent.storage.artifacts import digest, get
@@ -16,6 +16,8 @@ from concuragent.storage.artifacts import digest, get
 
 async def report(home: Path, key: str) -> dict[str, Any]:
     data = await query(home, key, "report")
+    if "evidence_index" in data:
+        return data
     objects = run_folder(home, key) / "objects"
     if "task" in data:
         return await asyncio.to_thread(business.compose, data, objects)
@@ -43,6 +45,10 @@ async def report(home: Path, key: str) -> dict[str, Any]:
 
 
 def markdown(data: dict[str, Any]) -> str:
+    if "evidence_index" in data:
+        return diagnosis.markdown(data)
+    if data.get("inspection"):
+        return f"# 静态检查 · {data['status']}\n\n{data['answer']}\n\n{data['verification']}"
     if "task" in data:
         return business.markdown(data)
     lines = [

@@ -203,3 +203,75 @@ async def test_business_rpc_cannot_silently_start_a_lab_job(tmp_path, market):
     result = await query(core.home, key)
     assert result["error"] == "approval_denied" and "jobs" not in result
     assert len(result["calls"]) == 5 and result["real_requests"] == 0
+
+
+async def test_diagnose_approved_violation_closes_without_edit(tmp_path, market, monkeypatch):
+    """仅模拟外部观测。审批、队列、worker、重启、回执和报告走生产代码。"""
+    from concuragent.reports.experiment import markdown, report
+
+    home = tmp_path / "state"
+    before = materialize(market, maven=True)
+    spec = AgentSpec.model_validate({**demo().model_dump(), "goal": "diagnose"})
+    key = await start_agent(home, market, spec, tokens=40000, turns=6, allow_edit=True)
+    folder = session.run_folder(home, key)
+    frozen = materialize(folder / "work")
+    jobs = []
+
+    async def supervise(state, log, job):
+        paused = await query(state, key)
+        assert paused["waiting"] == "job" and len(paused["calls"]) == 5
+        jobs.append(job)
+        await worker.process(state, job)
+        assert (await query(state, key))["calls"] == paused["calls"]
+
+    monkeypatch.setattr(
+        contract,
+        "plan",
+        lambda case: contract.Business(
+            case=case, image="builder", runtime="runtime", driver_hash="v1"
+        ),
+    )
+    monkeypatch.setattr(session, "supervise", supervise)
+    monkeypatch.setattr(worker, "business_experiment", simulate)
+    await session.execute(home, key)
+    state = await query(home, key)
+    assert [r["path"] for r in state["receipts"]] == list(project.FOCUS)
+    assert state["approval"]["action"]["tool"] == "experiment" and "jobs" not in state
+    await session.execute(home, key)
+    assert (await query(home, key))["calls"] == state["calls"] and not jobs
+    await approve(home, key, state["approval"]["action_hash"], "allow")
+    await session.execute(home, key)
+    await session.execute(home, key)
+    final = await query(home, key)
+    assert final["status"] == "completed" and final["verification"] == "candidate", final["error"]
+    assert len(jobs) == 1 and [r["tool"] for r in final["receipts"]] == ["read"] * 4 + [
+        "experiment"
+    ]
+    assert final["revision"] == frozen == materialize(folder / "work")
+    assert before == materialize(market, maven=True)
+    assert len(final["calls"]) == 6 and final["real_requests"] == 0
+    assert final["budget"]["used"] == 600 and not final["budget"]["held"]
+    async with database(home) as db:
+        rows = await db.execute_fetchall("SELECT request_hash FROM model_calls ORDER BY turn")
+        assert not await db.execute_fetchall("SELECT 1 FROM wakeups WHERE consumed=0")
+    for i, row in enumerate(rows):
+        packet = json.loads(get(folder / "objects", row[0]))
+        assert {t["name"] for t in packet["tools"]} == {"read", "recall", "experiment"}
+        if i:
+            _, call, output = packet["input"]
+            assert call["call_id"] == output["call_id"] == f"gb_{i}"
+            assert json.loads(output["output"])["turn"] == i
+    data = await report(home, key)
+    assert data["recomputed"] == "candidate" and data["experiments"][0]["outcome"] == "violated"
+    assert data["schema_version"] == 1 and data["evidence_index"]["run_id"] == key
+    finding, race, atomic = data["findings"]
+    assert finding["claim"] == "business_concurrency" and finding["verdict"] == "candidate"
+    assert race["verdict"] == atomic["verdict"] == "inconclusive"
+    assert finding["gaps"] and finding["counter_evidence"] and finding["recipe"]
+    assert "人工注入" in markdown(data) and "candidate" in markdown(data)
+    core = Core(home, market, spec.model, spec.endpoint, 40000, 6)
+    assert await core.dispatch("report.get", {"run_id": key}) == data
+    ref = data["experiments"][0]["result_ref"]
+    (folder / "objects" / ref).write_bytes(b"{}")
+    with pytest.raises(RunError, match="corrupt_artifact"):
+        await report(home, key)

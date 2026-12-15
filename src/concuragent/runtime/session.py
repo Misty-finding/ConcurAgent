@@ -16,6 +16,7 @@ from concuragent.contracts.tools import ReadError
 from concuragent.execution.supervisor import supervise
 from concuragent.model.responses import Responses
 from concuragent.model.stream import Delta
+from concuragent.policy.approvals import task_identity
 from concuragent.runtime.agent import Agent
 from concuragent.runtime.tick import tick
 from concuragent.storage.db import database
@@ -64,8 +65,8 @@ async def _advance(
     if row["status"] in TERMINAL:
         return
     async with log.db.execute(
-        """SELECT a.*,s.project FROM agent_runs a JOIN sessions s
-                        ON s.id=a.session_id WHERE run_id=?""",
+        """SELECT a.*,s.project,p.token_limit,p.turn_limit FROM agent_runs a JOIN sessions s
+              ON s.id=a.session_id JOIN pools p ON p.run_id=a.run_id WHERE a.run_id=?""",
         (log.id,),
     ) as cur:
         meta = await cur.fetchone()
@@ -84,6 +85,19 @@ async def _advance(
     )
     plan = None if agent else Plan.model_validate_json(row["plan"])
     frame = Frame.model_validate_json(row["frame"])
+    if meta and agent:
+        # 诊断任务从不接受旧权限位。恢复时也不能把任务改派到 repair。
+        diagnose = agent.spec.goal == "diagnose"
+        expected = task_identity(
+            meta["project"],
+            row["plan"],
+            meta["token_limit"],
+            meta["turn_limit"],
+            frame.allow_edit and not diagnose,
+            frame.allow_test and not diagnose,
+        )
+        if expected != meta["goal_hash"]:
+            raise RunError("task_changed")
     revision = int(row["revision"])
     node = str(row["cursor"])
     while node != "END":

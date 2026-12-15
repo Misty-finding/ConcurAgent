@@ -1,13 +1,44 @@
 """离线 provider 以持久化轮次寻址，不靠内存迭代器恢复。"""
 
+import json
+
 from pydantic import TypeAdapter
 
+from concuragent.contracts.agent import Reply
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import AgentAction, Plan, ToolAction
 from concuragent.contracts.run import RunError
+from concuragent.storage.journal import Journal
 
 ACTION = TypeAdapter(ToolAction)
 AGENT_ACTION = TypeAdapter(AgentAction)
+
+
+def tool_call(reply: Reply) -> AgentAction:
+    args = json.loads(reply.arguments)
+    if not isinstance(args, dict) or "tool" in args:
+        raise ValueError("invalid_tool_arguments")
+    return AGENT_ACTION.validate_python({"tool": reply.name, **args})
+
+
+async def check_call(log: Journal, frame: Frame, action: AgentAction) -> None:
+    """恢复时重新绑定账本中的原生调用，拒绝只替换帧或调用 ID。"""
+    rows = await log.db.execute_fetchall(
+        "SELECT reply FROM model_calls WHERE run_id=? AND turn=? AND role=? AND state='settled'",
+        (log.id, frame.turn, frame.role),
+    )
+    try:
+        raw = next((row[0] for row in rows), None)
+        reply = Reply.model_validate_json(raw) if raw else None
+        if (
+            reply
+            and (reply.call_id or f"call_{frame.turn}") == frame.call_id
+            and tool_call(reply) == action
+        ):
+            return
+    except ValueError:
+        pass
+    raise RunError("action_changed")
 
 
 def packet_cost(plan: Plan, frame: Frame) -> int:

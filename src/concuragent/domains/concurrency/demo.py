@@ -12,6 +12,7 @@ def provider() -> Responses:
     def handle(req: httpx.Request) -> httpx.Response:
         data = json.loads(req.content)
         question = json.loads(data["input"][0]["content"][0]["text"])
+        tools = {t["name"] for t in data["tools"]}
         item: dict[str, Any]
 
         def call(name: str, **args: str) -> dict[str, Any]:
@@ -31,12 +32,14 @@ def provider() -> Responses:
             item = call("read", path="CounterService.java")
         else:
             last = json.loads(data["input"][-1]["output"])
-            if last["tool"] in {"read", "edit"}:
+            if "experiment" in tools and last["tool"] in {"read", "edit"}:
                 item = call(
                     "experiment", hypothesis="共享实例读改写可能丢失更新，检查 24 次递增终态"
                 )
-            elif last["exit"] == 1 and not any(
-                r["tool"] == "edit" for r in question.get("history", [])
+            elif (
+                "edit" in tools
+                and last["exit"] == 1
+                and not any(r["tool"] == "edit" for r in question.get("history", []))
             ):
                 item = call(
                     "edit",

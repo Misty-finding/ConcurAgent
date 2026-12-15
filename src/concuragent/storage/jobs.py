@@ -23,6 +23,7 @@ class JobStore:
         *,
         profile: str | None = None,
         kind: str = "counter",
+        once: bool = False,
     ) -> str:
         async with transaction(self.db):
             async with self.db.execute(
@@ -33,6 +34,10 @@ class JobStore:
                 if row["snapshot"] != snapshot or row["plan_hash"] != plan_hash:
                     raise RunError("job_conflict")
                 return str(row["id"])
+            if once and await self.db.execute_fetchall(
+                "SELECT 1 FROM jobs WHERE run_id=? AND snapshot=?", (run_id, snapshot)
+            ):
+                raise RunError("duplicate_experiment")
             job = uuid4().hex
             await self.db.execute(
                 """INSERT INTO jobs(id,run_id,call_id,plan_hash,snapshot,state)

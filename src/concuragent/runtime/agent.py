@@ -1,7 +1,6 @@
 """与脚本共用事务推进与 T01–T06 的自主模型路径。"""
 
 import asyncio
-import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,13 +10,15 @@ from concuragent.budget.remote import Charge, Request, account
 from concuragent.context.compact import build
 from concuragent.contracts.agent import AgentSpec, Reply
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Edit, Experiment, Test
+from concuragent.contracts.plan import Edit, Experiment, Test, check_tool
 from concuragent.contracts.run import RunError
 from concuragent.memory.facts import recall
 from concuragent.model.plan import AGENT_ACTION as ACTION
+from concuragent.model.plan import check_call, tool_call
 from concuragent.model.responses import Responses
 from concuragent.model.stream import Delta
-from concuragent.policy.approvals import require
+from concuragent.policy.approvals import identity, require
+from concuragent.reports import diagnosis
 from concuragent.runtime.cancel import check_cancel, interruptible
 from concuragent.runtime.tick import tool_tick
 from concuragent.storage.artifacts import digest, get, put
@@ -84,18 +85,10 @@ class Agent:
             frame.answer = reply.text
             return "V01"
         try:
-            args = json.loads(reply.arguments)
-            if not isinstance(args, dict) or "tool" in args:
-                raise ValueError
-            action = ACTION.validate_python({"tool": reply.name, **args})
+            action = tool_call(reply)
         except ValueError:
             return self.retry(frame, "invalid_tool_arguments")
-        if frame.role == "review" and action.tool != "read":
-            raise RunError("review_read_only")
-        if isinstance(action, Experiment) and not self.spec.experimental:
-            raise RunError("experiment_disabled")
-        if self.spec.goal == "inspect" and action.tool in {"edit", "test", "experiment"}:
-            raise RunError("inspect_read_only")
+        check_tool(action, self.spec.goal, frame.role == "review", self.spec.experimental)
         frame.feedback = ""
         frame.call_id = reply.call_id or f"call_{frame.turn}"
         frame.response = action.model_dump_json()
@@ -107,7 +100,8 @@ class Agent:
         empty = Change(turn)
         # 取消发生在后台运行时，先签收 worker 的终态和清理证据。R10 之前
         # 不启动任何新动作，停止标志也不会触发下一轮模型请求。
-        collecting = self.spec.business and (
+        diagnosing = self.spec.goal == "diagnose"
+        collecting = (self.spec.business or diagnosing) and (
             (node == "R12" and f.waiting == "job")
             or (node in {"T05", "T06", "R09"} and f.pending and f.pending.tool == "experiment")
         )
@@ -175,9 +169,16 @@ class Agent:
             case "R10":
                 return ("V01" if f.auto_test else self.next_turn(f)), empty
             case "V01":
+                if diagnosing:
+                    # 只读诊断也能交付缺口。旧契约没有获批的独立补证槽。
+                    if not any(r.tool == "read" for r in f.history):
+                        return self.retry(f, "missing_citation"), empty
+                    return (
+                        "V03" if any(r.tool == "experiment" for r in f.history) else "V02"
+                    ), empty
                 f.verification = (
                     experiments.assess(f, business=bool(self.spec.business))
-                    if self.spec.experimental
+                    if self.spec.experimental and self.spec.goal == "repair"
                     else assess(self.spec, f)
                 )
                 if f.verification == "missing_citation":
@@ -192,6 +193,8 @@ class Agent:
                     raise RunError(f.verification)
                 return ("V03" if self.spec.review else "V04"), empty
             case "V02":
+                if diagnosing:
+                    return "V03", empty
                 f.check_requested = f.auto_test = True
                 f.response = (
                     Experiment(hypothesis="Repeat original contract on the patch")
@@ -200,13 +203,18 @@ class Agent:
                 ).model_dump_json()
                 return "T01", empty
             case "V03":
+                if diagnosing:
+                    await diagnosis.verify(self.log, self.folder, self.spec, f)
+                    return "V04", empty
                 f.role = "review"
                 f.last_call = f.last_call_id = ""
                 f.review_start = len(f.history)
                 f.feedback = ""
                 return self.next_turn(f), empty
             case "V04":
-                if self.spec.review and f.review.split(maxsplit=1)[:1] != ["PASS"]:
+                if diagnosing:
+                    await diagnosis.verify(self.log, self.folder, self.spec, f, publish=True)
+                elif self.spec.review and f.review.split(maxsplit=1)[:1] != ["PASS"]:
                     raise RunError("review_revise")
                 f.outcome = "completed"
                 return "R11", empty
@@ -219,27 +227,38 @@ class Agent:
                 return "END", empty
             case "R12":
                 if f.waiting == "job":
-                    return "T05", await experiments.collect(self.log, f, self.folder, self.spec)
+                    try:
+                        return "T05", await experiments.collect(self.log, f, self.folder, self.spec)
+                    except ValueError as exc:
+                        raise RunError("invalid_evidence") from exc
                 f.waiting = ""
                 target, f.resume_at = f.resume_at, None
                 if not target:
                     raise RunError("missing_resume_point")
                 return target, empty
 
-        action = ACTION.validate_json(f.response)
-        if self.spec.experimental and node == "T01":
-            experiments.check(self.spec, f, action)
+        try:
+            action = ACTION.validate_json(f.response)
+        except ValueError as exc:
+            raise RunError("invalid_tool_arguments") from exc
+        if node in {"T01", "T02", "T03", "T04"}:
+            if self.spec.experimental:
+                experiments.check(self.spec, f, action)
+            else:
+                check_tool(action, self.spec.goal, f.role == "review", False)
+            if diagnosing:
+                await check_call(self.log, f, action)
         if node in {"T02", "T03", "T04"}:
             restricted = (isinstance(action, Edit) and not f.allow_edit) or (
-                isinstance(action, (Test, Experiment)) and not f.allow_test
+                isinstance(action, (Test, Experiment)) and (diagnosing or not f.allow_test)
             )
             if restricted:
-                identity = digest(f"{key}:{turn}:{f.snapshot}:{f.response}".encode())
-                if not await require(db, key, turn, identity):
+                ticket = identity(self.spec, key, turn, f.snapshot, f.response)
+                if not await require(db, key, turn, ticket):
                     f.waiting = "approval"
                     f.resume_at = "T02"
                     return "R12", empty
-                f.approved_hash = identity
+                f.approved_hash = ticket
         if self.spec.experimental and isinstance(action, Experiment) and node == "T04":
             if f.action_hash != digest((f.snapshot + action.model_dump_json()).encode()):
                 raise RunError("action_changed")

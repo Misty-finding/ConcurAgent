@@ -4,8 +4,23 @@ import time
 
 import aiosqlite
 
+from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.run import RunError
+from concuragent.storage.artifacts import digest
 from concuragent.storage.db import transaction
+
+
+def task_identity(
+    project: str, plan: str, tokens: int, turns: int, allow_edit: bool, allow_test: bool
+) -> str:
+    return digest(repr((project, plan, tokens, turns, allow_edit, allow_test)).encode())
+
+
+def identity(spec: AgentSpec, key: str, turn: int, snapshot: str, action: str) -> str:
+    basis = f"{key}:{turn}:{snapshot}:{action}"
+    if spec.goal == "diagnose":
+        basis = f"diagnose/v1:{digest(spec.model_dump_json().encode())}:{basis}"
+    return digest(basis.encode())
 
 
 async def require(db: aiosqlite.Connection, key: str, turn: int, identity: str) -> bool:

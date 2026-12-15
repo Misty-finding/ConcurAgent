@@ -26,18 +26,23 @@ def provider(case: str) -> Responses:
             return dict(type="message", content=[dict(type="output_text", text=text)])
 
         paths = list(state["source_windows"].items())
+        tools = {t["name"] for t in data["tools"]}
         item: dict[str, Any]
         if data["instructions"].startswith("Independently"):
             item = say("PASS 离线协议回放；实验范围、判定和补丁以工件复算为准。")
         elif turn <= len(paths):
             path, (start, end) = paths[turn - 1]
             item = call("read", path=path, start=start, end=end)
+        elif "experiment" not in tools:
+            item = say(f"仅静态查看 {paths[0][0]}，尚无运行证据。")
         elif last["tool"] in {"read", "edit"}:
             item = call(
                 "experiment",
                 hypothesis="同一业务键重试可能在锁内重复占位；以串行和并发终态对比验证",
             )
-        elif last["exit"] == 1 and turn == len(paths) + 2 and case == "injected":
+        elif (
+            "edit" in tools and last["exit"] == 1 and turn == len(paths) + 2 and case == "injected"
+        ):
             item = call("edit", **source.repair().model_dump(exclude={"tool"}))
         else:
             summary = json.loads(last["body"])

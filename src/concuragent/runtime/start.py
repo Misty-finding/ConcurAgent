@@ -10,8 +10,8 @@ from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.run import RunError
 from concuragent.memory.facts import previous, project_id
+from concuragent.policy.approvals import task_identity
 from concuragent.runtime.session import run_folder
-from concuragent.storage.artifacts import digest
 from concuragent.storage.db import database, transaction
 from concuragent.workspace.copy import materialize
 
@@ -33,11 +33,13 @@ async def start_agent(
 ) -> str:
     if not 0 < tokens <= 10_000_000 or not 0 < turns <= 100:
         raise RunError("invalid_budget")
+    if spec.goal != "repair":
+        allow_edit = allow_test = False
     key = client_key or uuid4().hex
     root = await asyncio.to_thread(root.resolve, strict=True)
     project = project_id(root)
-    signature = digest(
-        repr((project, spec.model_dump_json(), tokens, turns, allow_edit, allow_test)).encode()
+    signature = task_identity(
+        project, spec.model_dump_json(), tokens, turns, allow_edit, allow_test
     )
     async with database(home) as db:
         async with db.execute(
