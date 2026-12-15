@@ -58,8 +58,14 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
             p.add_argument("--tokens", type=int)
             p.add_argument("--turns", type=int)
             p.add_argument("--client-key", default="")
-            p.add_argument("--allow-edit", action="store_true")
-            p.add_argument("--allow-test", action="store_true")
+            p.add_argument(
+                "--goal",
+                choices=("diagnose", "inspect"),
+                default="diagnose",
+                help="默认诊断，每次实验单独审批。inspect 仅查看源码",
+            )
+            p.add_argument("--allow-edit", action="store_true", help="仅兼容旧命令，不授予编辑权限")
+            p.add_argument("--allow-test", action="store_true", help="仅兼容旧命令，不授予实验权限")
         elif name == "ask":
             p.add_argument("prompt")
             p.add_argument("--model")

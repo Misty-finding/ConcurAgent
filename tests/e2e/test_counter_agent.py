@@ -4,6 +4,7 @@ import pytest
 
 from concuragent.contracts.agent import AgentSpec
 from concuragent.domains.concurrency.demo import provider
+from concuragent.reports.experiment import markdown, report
 from concuragent.reports.session import query
 from concuragent.runtime.session import execute
 from concuragent.runtime.start import start_agent
@@ -36,3 +37,7 @@ async def test_end_to_end(tmp_path):
     assert first["exit_code"] == 1 and last["exit_code"] == 0
     assert first["suite"] == last["suite"] and first["job_id"] != last["job_id"]
     assert len(result["calls"]) == 6
+    legacy = await report(tmp_path, key)
+    assert "findings" not in legacy and "schema_version" not in legacy
+    assert [e["outcome"] for e in legacy["experiments"]] == ["violated", "passed"]
+    assert "+    public synchronized" in legacy["patch"] and "controlled" in markdown(legacy)

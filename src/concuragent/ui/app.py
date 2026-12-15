@@ -53,7 +53,7 @@ class ConcurApp(App[None]):
                 yield Static("等待任务", id="budget", markup=False)
                 yield RichLog(id="trace", wrap=True, markup=False, max_lines=300)
         yield Static(
-            "/new  /open ID  /repair  /business  /approve  /deny  /resume  /evidence 轮次",
+            "/counter /business /approve /deny /what /evidence /new /open /resume /repair",
             id="hint",
         )
         yield Input(placeholder="输入代码问题，按 Enter 发送", id="command")
@@ -68,12 +68,15 @@ class ConcurApp(App[None]):
         self.set_interval(0.6, self.refresh_core)
 
     async def refresh_core(self) -> None:
-        if self.in_poll:
+        # 退出时 Textual 会先卸载屏幕，再停计时器。晚到的回调不能访问已卸载组件。
+        if self.in_poll or not self.is_running:
             return
         self.in_poll = True
         title = self.query_one("#project", Static)
         try:
             info = await self.client.call("core.info")
+            if not self.is_running:
+                return
             title.update(
                 f"ConcurAgent   /   {info['project']}   ·   {info['model']}   ·   {self.key or '新会话'}"
             )
@@ -86,7 +89,7 @@ class ConcurApp(App[None]):
 
     async def poll_run(self, key: str) -> None:
         data = await self.client.call("events.subscribe", run_id=key, after_seq=self.seq)
-        if key != self.key:
+        if not self.is_running or key != self.key:
             return
         self.session = data["session"]
         for event in data["events"]:
@@ -181,18 +184,32 @@ class ConcurApp(App[None]):
             self.last = ""
         elif command == "/what":
             report = await call("report.get", run_id=self.key)
+            for finding in report.get("findings", []):
+                self.say(f"{finding['claim']} · {finding['verdict']}")
+                if finding["gaps"]:
+                    self.say("待核实 · " + "、".join(finding["gaps"]))
             for r in report["receipts"]:
                 self.say(f"#{r['turn']} {r['tool']} · {r['preview']}")
         elif command.startswith("/") and command not in {"/repair", "/counter", "/business"}:
             raise RunError("unknown_command")
         else:
             self.say("你  ›  " + text)
+            goal = "inspect"
+            prompt = text
+            if command in {"/counter", "/business"}:
+                goal = "diagnose"
+                prompt = arg or (
+                    "诊断计数器丢失更新" if command == "/counter" else "诊断拼团锁单重复占位"
+                )
+            elif command == "/repair":
+                goal = "repair"
+                prompt = arg
             task = await call(
                 "run.start",
-                prompt=arg if command in {"/repair", "/counter", "/business"} else text,
+                prompt=prompt,
                 business="original" if command == "/business" else None,
                 counter="docker" if command == "/counter" else None,
-                goal="repair" if command == "/repair" else "inspect",
+                goal=goal,
                 client_key=uuid4().hex,
                 session=self.session,
             )
