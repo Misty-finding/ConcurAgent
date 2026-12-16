@@ -11,6 +11,7 @@ from concuragent.contracts.plan import (
     Experiment,
     Read,
     Receipt,
+    Study,
     Test,
     ToolAction,
     check_tool,
@@ -131,6 +132,11 @@ async def invoke(folder: Path, action: ToolAction, frame: Frame, goal: str = "re
         )
     if isinstance(action, Test):
         return await asyncio.to_thread(_test_once, folder, frame, action)
+    if isinstance(action, Study):
+        from concuragent.app.bindings import study_page
+
+        text = await asyncio.to_thread(study_page, folder, frame.study_ref, frame.snapshot, action)
+        return await asyncio.to_thread(record, folder, frame, action, text)
     if action.turn > len(frame.history):
         raise RunError("unknown_receipt")
     raw = await asyncio.to_thread(get, objects, frame.history[action.turn - 1].ref)

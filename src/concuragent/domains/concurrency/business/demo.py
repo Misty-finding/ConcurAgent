@@ -35,10 +35,13 @@ def provider(case: str) -> Responses:
             item = call("read", path=path, start=start, end=end)
         elif "experiment" not in tools:
             item = say(f"仅静态查看 {paths[0][0]}，尚无运行证据。")
-        elif last["tool"] in {"read", "edit"}:
+        elif "study" in tools and last["tool"] == "read":
+            item = call("study", view="sites", term="entry")
+        elif last["tool"] in {"read", "edit", "study"}:
             item = call(
                 "experiment",
-                hypothesis="同一业务键重试可能在锁内重复占位；以串行和并发终态对比验证",
+                hypothesis=state.get("study", {}).get("hypothesis")
+                or "同一业务键重试可能在锁内重复占位；以串行和并发终态对比验证",
             )
         elif (
             "edit" in tools and last["exit"] == 1 and turn == len(paths) + 2 and case == "injected"

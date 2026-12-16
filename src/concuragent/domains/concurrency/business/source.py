@@ -44,7 +44,7 @@ class Statement(Contract):
     dynamic: bool
 
 
-def mapper(content: str) -> Statement:
+def mapper(content: str, sql_id: str = "updateAddLockCount") -> Statement:
     try:
         root = ElementTree.fromstring(content)
     except ElementTree.ParseError as exc:
@@ -52,7 +52,7 @@ def mapper(content: str) -> Statement:
     namespace = "cn.bugstack.infrastructure.dao.IGroupBuyOrderDao"
     if root.tag != "mapper" or root.get("namespace", namespace) != namespace:
         raise RunError("invalid_mapper")
-    statements = root.findall("./*[@id='updateAddLockCount']")
+    statements = [n for n in root if n.get("id") == sql_id]
     if len(statements) != 1 or statements[0].tag != "update":
         raise RunError("missing_mapper")
     node = statements[0]
@@ -60,4 +60,4 @@ def mapper(content: str) -> Statement:
     dynamic = bool(len(node)) or "${" in (node.text or "") or "lang" in node.attrib
     if not dynamic and not (node.text or "").strip():
         raise RunError("missing_mapper")
-    return Statement(text_hash=digest(ElementTree.tostring(node)), dynamic=dynamic)
+    return Statement(sql_id=sql_id, text_hash=digest(ElementTree.tostring(node)), dynamic=dynamic)

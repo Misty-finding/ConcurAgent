@@ -124,7 +124,7 @@ class Agent:
                 return "R04", empty
             case "R04":
                 self.provider.headers(self.spec)
-                f.notes = await recall(db, self.project, work)
+                f.notes = [] if self.spec.matrix else await recall(db, self.project, work)
                 remaining = (await account(db, key))["remaining"]
                 payload = await asyncio.to_thread(
                     build, self.spec, f, self.folder, min(self.spec.window, remaining)

@@ -6,7 +6,7 @@ from typing import Any
 
 from concuragent.contracts.agent import AgentSpec, Reply
 from concuragent.contracts.frame import Frame
-from concuragent.contracts.plan import Experiment, Read, Recall, Receipt
+from concuragent.contracts.plan import Experiment, Read, Recall, Receipt, Study
 from concuragent.contracts.run import RunError
 from concuragent.domains.concurrency import assertions, plugin
 from concuragent.domains.concurrency.business import contract, project
@@ -107,13 +107,13 @@ def _replay(
                 or item.start != action.start
                 or not item.end
                 or (action.end is not None and item.end != action.end)
-                or (spec.business and item.path not in project.FOCUS)
+                or (spec.business and item.path not in project.focus(spec.matrix))
                 or item.preview != raw[:300]
             ):
                 raise RunError("source_mismatch")
             locations.append(Location(path=item.path, start=item.start, end=item.end, ref=item.ref))
         elif isinstance(action, Experiment):
-            required = set(project.FOCUS) if spec.business else {"CounterService.java"}
+            required = set(project.focus(spec.matrix)) if spec.business else {"CounterService.java"}
             if required.difference(loc.path for loc in locations):
                 raise RunError("read_before_trial")
             if row["decision"] != "allow" or row["ticket"] != identity(
@@ -136,6 +136,11 @@ def _replay(
                 raise RunError("assertion_mismatch")
             job["hypothesis"] = item.hypothesis
             refs.append(item.result_ref)
+        elif isinstance(action, Study):
+            from concuragent.app.bindings import study_page
+
+            if not spec.matrix or raw != study_page(objects.parent, f.study_ref, f.origin, action):
+                raise RunError("study_drift")
         elif not isinstance(action, Recall):
             raise RunError("diagnosis_read_only")
 

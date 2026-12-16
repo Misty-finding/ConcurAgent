@@ -19,6 +19,9 @@ class AgentSpec(Action):
     review: bool = False
     counter: Literal["local", "docker"] | None = None
     business: Literal["original", "injected", "dirty"] | None = None
+    matrix: Literal["lock", "settlement"] | None = Field(
+        default=None, exclude_if=lambda x: x is None
+    )
     session: str = Field(default="", max_length=64, pattern="^[a-zA-Z0-9_-]*$")
 
     @property
@@ -38,6 +41,12 @@ class AgentSpec(Action):
 
     @model_validator(mode="after")
     def check_domain(self) -> "AgentSpec":
+        if self.matrix and (
+            not self.business
+            or self.goal != "diagnose"
+            or (self.matrix == "settlement" and self.business == "injected")
+        ):
+            raise ValueError("invalid_matrix")
         if (self.business and self.counter) or (self.goal == "diagnose" and not self.experimental):
             raise ValueError("invalid_experiment_profile")
         return self

@@ -37,7 +37,14 @@ class Recall(Action):
     lines: int = Field(default=20, ge=1, le=80)
 
 
-ToolAction = Annotated[Read | Edit | Test | Recall, Field(discriminator="tool")]
+class Study(Action):
+    tool: Literal["study"] = "study"
+    view: Literal["sites", "symbol", "synchronization", "mapper", "hypothesis", "memory"]
+    term: str = Field(default="", max_length=128)
+    start: int = Field(default=1, ge=1, le=10000)
+
+
+ToolAction = Annotated[Read | Edit | Test | Recall | Study, Field(discriminator="tool")]
 
 
 class Experiment(Action):
@@ -45,11 +52,17 @@ class Experiment(Action):
     hypothesis: str = Field(min_length=1, max_length=600)
 
 
-AgentAction = Annotated[Read | Edit | Test | Recall | Experiment, Field(discriminator="tool")]
+AgentAction = Annotated[
+    Read | Edit | Test | Recall | Study | Experiment, Field(discriminator="tool")
+]
 
 
-def registry(goal: str, review: bool, experimental: bool) -> dict[str, type[Action]]:
+def registry(
+    goal: str, review: bool, experimental: bool, study: bool = False
+) -> dict[str, type[Action]]:
     tools: dict[str, type[Action]] = {"read": Read}
+    if goal == "diagnose" and study:
+        tools["study"] = Study
     if review:
         return tools
     tools["recall"] = Recall
@@ -63,7 +76,7 @@ def registry(goal: str, review: bool, experimental: bool) -> dict[str, type[Acti
 
 
 def check_tool(action: AgentAction, goal: str, review: bool, experimental: bool) -> None:
-    if registry(goal, review, experimental).get(action.tool) is type(action):
+    if registry(goal, review, experimental, True).get(action.tool) is type(action):
         return
     if review:
         raise RunError("review_read_only")

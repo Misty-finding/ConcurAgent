@@ -29,9 +29,25 @@ def native(path: Path) -> Path:
     return Path("\\\\?\\" + name)
 
 
-def windows(work: Path) -> dict[str, tuple[int, int]]:
+SETTLE = source.LOCK.replace("lock/TradeLock", "settlement/TradeSettlement")
+LIST_XML = source.XML.replace("group_buy_order_mapper", "group_buy_order_list_mapper")
+
+
+def focus(matrix: str | None) -> dict[str, str]:
+    if matrix == "settlement":
+        return {
+            source.ENTRY: "settlementMarketPayOrder(",
+            SETTLE: "settlementMarketPayOrder(",
+            source.REPO: "NotifyTaskEntity settlementMarketPayOrder(",
+            source.XML: 'id="updateAddCompleteCount"',
+            LIST_XML: 'id="updateOrderStatus2COMPLETE"',
+        }
+    return FOCUS
+
+
+def windows(work: Path, matrix: str | None = None) -> dict[str, tuple[int, int]]:
     ranges = {}
-    for path, symbol in FOCUS.items():
+    for path, symbol in focus(matrix).items():
         lines = (work / path).read_text("utf8").splitlines()
         anchor = next((i for i, line in enumerate(lines, 1) if symbol in line), None)
         if not anchor:

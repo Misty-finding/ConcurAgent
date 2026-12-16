@@ -45,4 +45,5 @@ class Frame(BaseModel):
     job_id: str = ""
     experiment_plan: str = ""
     input_snapshot: str = ""
+    study_ref: str = ""
     diagnosis_ref: str = ""

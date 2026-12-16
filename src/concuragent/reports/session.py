@@ -117,6 +117,11 @@ async def query(
                     (key,),
                 )
                 data["records"] = {r["id"]: dict(r) for r in records}
+            if frame.study_ref and plan.get("matrix"):
+                manifest = json.loads(get(folder / "objects", frame.study_ref))
+                if manifest["run_id"] != key or manifest["snapshot"] != frame.origin:
+                    raise RunError("study_drift")
+                data["study"] = manifest
             if frame.job_id:
                 jobs = await db.execute_fetchall(
                     """SELECT j.id,j.state,j.result_ref,j.snapshot,
@@ -143,6 +148,19 @@ async def query(
                     data["approval"] = {**dict(approval), "action": json.loads(frame.response)}
         if command == "trace":
             events = await log.events()
+            rows = await db.execute_fetchall(
+                """
+                SELECT t.*, t.run_id||':'||t.seq event_id, coalesce(a.node,w.node) node,
+                       a.turn,a.elapsed_ms,w.job_id,w.epoch,coalesce(a.snapshot,j.snapshot) snapshot,
+                       m.request_id,m.reserved,m.actual,json_extract(m.reply,'$.call_id') call_id
+                FROM timeline t LEFT JOIN events a ON t.actor='agent' AND a.run_id=t.run_id AND a.seq=t.source_seq
+                LEFT JOIN experiment_events w ON t.actor='worker' AND w.seq=t.source_seq
+                LEFT JOIN jobs j ON j.id=w.job_id
+                LEFT JOIN model_calls m ON m.run_id=a.run_id AND m.turn=a.turn
+                WHERE t.run_id=? ORDER BY t.seq""",
+                (key,),
+            )
+            data["timeline"] = [dict(r) for r in rows]
             return {**data, "events": events, "metrics": summarize(events, data.get("calls", []))}
         rows = await db.execute_fetchall(
             "SELECT receipt FROM calls WHERE run_id=? ORDER BY turn", (key,)
@@ -152,6 +170,8 @@ async def query(
             item = next((r for r in items if ref in (str(r.turn), r.ref, r.result_ref)), None)
             if item:
                 obj = ref if item.result_ref == ref else item.ref
+            elif ref and ref in data.get("study", {}).get("refs", {}).values():
+                obj = ref
             elif ref and ref == frame.diagnosis_ref:
                 obj = ref
             elif ref and await db.execute_fetchall(

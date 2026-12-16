@@ -12,6 +12,7 @@ from concuragent.contracts.run import RunError
 from concuragent.memory.facts import previous, project_id
 from concuragent.policy.approvals import task_identity
 from concuragent.runtime.session import run_folder
+from concuragent.storage.artifacts import put
 from concuragent.storage.db import database, transaction
 from concuragent.workspace.copy import materialize
 
@@ -58,7 +59,7 @@ async def start_agent(
             original, snapshot = await asyncio.to_thread(
                 business.prepare, root, work, spec.business == "injected"
             )
-            files = list(business.FOCUS)
+            files = list(business.focus(spec.matrix))
         else:
             original = ""
             snapshot = await asyncio.to_thread(materialize, root, work)
@@ -70,8 +71,17 @@ async def start_agent(
             allow_edit=allow_edit,
             allow_test=allow_test,
             files=files,
-            prior=prior,
+            prior=[] if spec.matrix else prior,
         )
+
+        if spec.matrix:
+            from concuragent.domains.concurrency.study import catalog
+
+            folder = business.native(work.parent)
+            manifest = await asyncio.to_thread(
+                catalog.index, folder, run, snapshot, spec.matrix == "settlement"
+            )
+            frame.study_ref = put(folder / "objects", catalog.encode(manifest))
 
         async with transaction(db):
             await db.execute(

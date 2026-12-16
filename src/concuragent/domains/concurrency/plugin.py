@@ -12,6 +12,7 @@ from concuragent.contracts.plan import (
     Experiment,
     Read,
     Receipt,
+    Study,
     Test,
     check_tool,
 )
@@ -29,7 +30,9 @@ from .contracts import Evidence, Scenario
 
 def check(spec: AgentSpec, f: Frame, action: AgentAction) -> None:
     check_tool(action, spec.goal, f.role == "review", spec.experimental)
-    required = set(project.FOCUS) if spec.business else {"CounterService.java"}
+    if isinstance(action, Study) and (not spec.matrix or not f.study_ref):
+        raise RunError("study_disabled")
+    required = set(project.focus(spec.matrix)) if spec.business else {"CounterService.java"}
     editable = required - {source.XML}
     if (
         isinstance(action, Test)
@@ -58,6 +61,8 @@ def check(spec: AgentSpec, f: Frame, action: AgentAction) -> None:
 
 
 async def submit(log: Journal, f: Frame, agent: AgentSpec) -> None:
+    if agent.matrix:
+        raise RunError("missing_matrix_plan")
     if agent.goal == "inspect":
         raise RunError("inspect_read_only")
     if agent.goal == "diagnose":

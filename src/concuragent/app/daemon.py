@@ -149,6 +149,9 @@ class Core:
         if method in {"trace.replay", "events.subscribe"}:
             trace = await query(self.home, key, "trace")
             trace["events"] = [e for e in trace["events"] if e["seq"] > p.get("after_seq", 0)]
+            trace["timeline"] = [
+                e for e in trace["timeline"] if e["seq"] > p.get("after_cursor", 0)
+            ]
             trace["delta"] = self.stream.get(key, "")
             trace["active"] = key in self.pending
             trace["worker_error"] = self.errors.get(key)

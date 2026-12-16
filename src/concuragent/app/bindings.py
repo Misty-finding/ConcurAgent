@@ -2,6 +2,8 @@
 
 from concuragent.domains.concurrency import plugin
 from concuragent.domains.concurrency.business import project
+from concuragent.domains.concurrency.study import catalog
 
+study_page = catalog.query
 experiments = plugin
 business = project

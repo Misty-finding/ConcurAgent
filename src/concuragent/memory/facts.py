@@ -26,6 +26,10 @@ async def remember(db: aiosqlite.Connection, root: Path, path: str, text: str) -
         raise RunError("invalid_fact")
     async with transaction(db):
         await db.execute(
+            "INSERT OR REPLACE INTO fact_versions VALUES(?,?,?,?,?)",
+            (project_id(root), path, digest(source.read_bytes()), redact(text), time.time()),
+        )
+        await db.execute(
             "INSERT OR REPLACE INTO facts VALUES(?,?,?,?,?)",
             (project_id(root), path, digest(source.read_bytes()), redact(text), time.time()),
         )
@@ -33,7 +37,11 @@ async def remember(db: aiosqlite.Connection, root: Path, path: str, text: str) -
 
 async def recall(db: aiosqlite.Connection, project: str, work: Path) -> list[str]:
     rows = await db.execute_fetchall(
-        "SELECT * FROM facts WHERE project=? ORDER BY created DESC LIMIT 10", (project,)
+        """SELECT f.* FROM facts f WHERE project=? AND NOT EXISTS (
+            SELECT 1 FROM fact_versions v WHERE v.project=f.project AND v.path=f.path
+            AND v.digest=f.digest AND v.body<>f.body AND v.created>?
+        ) ORDER BY created DESC LIMIT 10""",
+        (project, time.time() - 30 * 86400),
     )
     notes = []
     for r in rows:

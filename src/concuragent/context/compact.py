@@ -25,7 +25,7 @@ def redact(value: str) -> str:
 
 def schemas(spec: AgentSpec, review: bool) -> list[Json]:
     tools = []
-    for name, model in registry(spec.goal, review, spec.experimental).items():
+    for name, model in registry(spec.goal, review, spec.experimental, bool(spec.matrix)).items():
         schema = model.model_json_schema()
         del schema["properties"]["tool"]
         tools.append({"type": "function", "name": name, "parameters": schema, "strict": False})
@@ -93,7 +93,31 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
     }
     optional: Json = {} if review else {"notes": frame.notes, "session_history": frame.prior}
     if spec.business:
-        state["source_windows"] = business.windows(folder / "work")
+        if spec.matrix:
+            from concuragent.domains.concurrency.study.catalog import lookup
+
+            manifest = json.loads(get(folder / "objects", frame.study_ref))
+            doc = lookup(folder, folder.name, manifest, "site_id")["structure"]
+            if doc["snapshot"] != frame.snapshot:
+                raise RunError("study_drift")
+            state["study"] = {
+                key: doc[key]
+                for key in (
+                    "entry",
+                    "edges",
+                    "gaps",
+                    "hypothesis",
+                    "counter_evidence",
+                    "site_count",
+                )
+            }
+            instructions = (
+                instructions.split(" Read each source_window")[0]
+                + " Read each source_window before requesting the approved 16 vs 16 "
+                + spec.matrix
+                + " matrix."
+            )
+        state["source_windows"] = business.windows(folder / "work", spec.matrix)
         if review and spec.goal == "repair":
             instructions += " Compare serial and concurrent observations, scope and any Java diff. A bounded pass is not proof of safety."
             state["diffs"] = [
@@ -101,6 +125,7 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
             ]
     needed: list[Json] = []
     old: list[Json] = []
+    seen: dict[tuple[str, str | None], set[int]] = {}
     for r in frame.history:
         info: Json = {
             "turn": r.turn,
@@ -111,7 +136,15 @@ def build(spec: AgentSpec, frame: Frame, folder: Path, limit: int) -> bytes:
             "ref": r.ref[:12],
         }
         if r == frame.history[-1] or (r.tool == "read" and r.after == frame.snapshot):
-            info["body"] = redact(get(folder / "objects", r.ref))
+            body = redact(get(folder / "objects", r.ref))
+            if spec.matrix and r.tool == "read" and r.start and r.end:
+                covered = seen.setdefault((r.after, r.path), set())
+                rows = list(enumerate(body.split("\n"), r.start))
+                body = "\n".join(f"{i}: {line}" for i, line in rows if i not in covered)
+                info["omitted_overlap"] = sum(i in covered for i, _ in rows)
+                info["source_ref"] = r.ref
+                covered.update(i for i, _ in rows)
+            info["body"] = body
             needed.append(info)
         elif r.tool in {"test", "experiment"}:
             needed.append({**info, "summary": redact(r.preview)})
