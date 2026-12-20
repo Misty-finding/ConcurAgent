@@ -83,10 +83,29 @@ def _settled(marker: Path, run: Path) -> bool:
         # 普通测试只发布回执；缺失或截断意味着执行效果未知。
         return receipt.is_file() and isinstance(json.loads(receipt.read_bytes()), dict)
     attempt = marker.read_text("ascii")
-    if marker.stem in {"serial", "parallel"}:
+    if marker.stem == "intake-pair":
+        if not receipt.is_file():
+            return False
+        pair = json.loads(receipt.read_bytes())
+        if not isinstance(pair, dict):
+            return False
+        profile, receipts, engine = pair.get("job"), pair.get("receipts"), pair.get("engine")
+        return (
+            isinstance(profile, dict)
+            and profile.get("plan_ref") == attempt
+            and isinstance(receipts, list)
+            and len(receipts) == 2
+            and all(isinstance(r, dict) and r.get("cleanup") == "done" for r in receipts)
+            and (engine is None or isinstance(engine, dict) and engine.get("cleanup") == "done")
+        )
+    if marker.stem in {"serial", "parallel", "threads"} or marker.stem.startswith(
+        ("plain-", "observation-", "perturb_lock-", "perturb_entry-")
+    ):
         # P4：发布了 HTTP 观测仍可能处于资源回收中。
         if not done.is_file() or done.read_text("ascii") != attempt:
             return False
+        if marker.stem == "threads":
+            return receipt.is_file() and bool(KEY.fullmatch(receipt.read_text("ascii")))
     elif done.is_file():
         return done.read_text("ascii") == attempt
     # P3：每轮只有 started 与 JSON，必须属于同一尝试。

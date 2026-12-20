@@ -46,4 +46,5 @@ class Frame(BaseModel):
     experiment_plan: str = ""
     input_snapshot: str = ""
     study_ref: str = ""
+    intake_scope: str = Field(default="", exclude_if=lambda v: not v)
     diagnosis_ref: str = ""

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "module_id": "scorebook",
+  "source": "ScoreBook.java",
+  "source_sha": "f3730436fc939eabb1712eeb2d8509566f02058080fbaf345fa97f8d812f8253",
+  "snapshot": "1f75f87c8a26d29ebb1ce9c8f62a74b26ce00fe8c4da2b79d18f637d995819bf",
+  "main_class": "intake.sample.ScoreBook",
+  "entries": [
+    {
+      "entry_id": "e1",
+      "case_key": "c17"
+    },
+    {
+      "entry_id": "e2",
+      "case_key": "c42"
+    },
+    {
+      "entry_id": "e3",
+      "case_key": "c63"
+    },
+    {
+      "entry_id": "e4",
+      "case_key": "c81"
+    }
+  ],
+  "profile": "direct-java17-v1",
+  "max_events": 4096
+}

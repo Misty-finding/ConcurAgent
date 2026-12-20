@@ -14,6 +14,9 @@ from concuragent.domains.concurrency.business.experiment import experiment as bu
 from concuragent.domains.concurrency.business.project import native
 from concuragent.domains.concurrency.contracts import Evidence, Scenario
 from concuragent.domains.concurrency.experiments import experiment
+from concuragent.domains.concurrency.intake.evidence import Pair
+from concuragent.domains.concurrency.intake.worker import execute as intake_worker
+from concuragent.domains.concurrency.study import observe, runner, schedule
 from concuragent.storage.artifacts import put
 from concuragent.storage.db import database
 from concuragent.storage.jobs import JobStore
@@ -21,7 +24,9 @@ from concuragent.storage.jobs import JobStore
 TTL = 60
 
 
-def run_trial(home: Path, lease: Lease, row: sqlite3.Row) -> Evidence | Result:
+def run_trial(
+    home: Path, lease: Lease, row: sqlite3.Row
+) -> Evidence | Result | observe.Result | Pair:
     """SQLite 连接属于当前工作线程，事件写入必须匹配当前租约。"""
     folder = home / "runs" / row["run_id"]
     job = folder / "jobs" / lease.job_id
@@ -49,10 +54,44 @@ def run_trial(home: Path, lease: Lease, row: sqlite3.Row) -> Evidence | Result:
             ).fetchone()
             if not owned:
                 raise RunError("stale_lease")
-            if task and not task[0] and task[1] < time.time() and row["kind"] == "business":
+            if (
+                task
+                and not task[0]
+                and task[1] < time.time()
+                and row["kind"] in ("business", "matrix")
+            ):
                 raise RunError("deadline")
             return bool(task and (task[0] or task[1] < time.time()))
 
+        if row["kind"] == "intake":
+
+            def check() -> None:
+                if cancelled():
+                    raise RunError("cancelled")
+
+            emit("I01")
+            receipt = intake_worker(db, folder, job, row, check)
+            emit("I02")
+            return receipt
+        if row["kind"] == "matrix":
+            plan = schedule.Plan.model_validate_json(row["profile"])
+            ids = db.execute(
+                "SELECT run_id,snapshot,plan_hash,slot_id FROM job_slots WHERE job_id=? ORDER BY rowid",
+                (lease.job_id,),
+            ).fetchall()
+            if (
+                plan.sha != row["plan_hash"]
+                or plan.model_dump_json() != row["profile"]
+                or plan.snapshot != row["snapshot"]
+                or plan.run_id != folder.name
+                or ids
+                != [
+                    (plan.run_id, plan.snapshot, plan.sha, r["slot_id"])
+                    for r in schedule.matrix(plan)
+                ]
+            ):
+                raise RunError("plan_drift")
+            return runner.experiment(native(folder), job, plan, row["plan_hash"], emit, cancelled)
         if row["kind"] == "business":
             return business_experiment(
                 native(folder / "work"),
@@ -76,12 +115,16 @@ async def process(home: Path, job_id: str) -> None:
         store = JobStore(db)
         async with db.execute(
             """SELECT jobs.*,experiments.profile,experiments.kind FROM jobs JOIN experiments
-            ON jobs.id=experiments.job_id WHERE jobs.id=? AND experiments.kind IN ('counter','business')""",
+            ON jobs.id=experiments.job_id WHERE jobs.id=? AND experiments.kind IN ('counter','business','matrix','intake')""",
             (job_id,),
         ) as cursor:
             row = await cursor.fetchone()
         if not row:
             raise RunError("unknown_job")
+        if row["kind"] == "intake":
+            from concuragent.reports.intake_batch import verify_run_dependency
+
+            await verify_run_dependency(home, row["run_id"])
         lease = await store.claim(job_id, uuid4().hex, int(time.time()), TTL)
         task = asyncio.create_task(asyncio.to_thread(run_trial, home, lease, row))
         while True:

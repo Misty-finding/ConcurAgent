@@ -24,15 +24,69 @@ class JobStore:
         profile: str | None = None,
         kind: str = "counter",
         once: bool = False,
+        slots: tuple[str, ...] = (),
     ) -> str:
         async with transaction(self.db):
+            if kind == "intake":
+                from concuragent.storage.intake import one
+
+                scope = await one(
+                    self.db,
+                    """SELECT b.batch_id,b.cancelled,r.plan_ref,i.snapshot,i.deadline
+                    FROM intake_rounds r JOIN intake_items i USING(item_key)
+                    JOIN intake_batches b USING(batch_id) WHERE r.run_id=?""",
+                    (run_id,),
+                )
+                if scope:
+                    import time
+
+                    if scope["cancelled"] or scope["deadline"] <= time.time():
+                        raise RunError("cancelled" if scope["cancelled"] else "deadline")
+                    if (scope["plan_ref"], scope["snapshot"]) != (plan_hash, snapshot):
+                        raise RunError("intake_round_mismatch")
+                    if await one(
+                        self.db,
+                        """SELECT 1 FROM jobs j JOIN intake_rounds r ON j.run_id=r.run_id
+                        JOIN intake_items i USING(item_key) WHERE i.batch_id=? AND j.run_id<>?
+                        AND j.state IN ('queued','active')""",
+                        (scope["batch_id"], run_id),
+                    ):
+                        raise RunError("intake_batch_busy")
             async with self.db.execute(
                 "SELECT * FROM jobs WHERE run_id=? AND call_id=?", (run_id, call_id)
             ) as cur:
                 row = await cur.fetchone()
+            if kind == "matrix" or slots:
+                if kind != "matrix" or not profile or not slots or len(set(slots)) != len(slots):
+                    raise RunError("invalid_slot")
+                prior = list(
+                    await self.db.execute_fetchall(
+                        """SELECT s.slot_id,s.job_id,e.profile FROM job_slots s JOIN experiments e ON s.job_id=e.job_id
+                    WHERE run_id=? AND snapshot=? AND plan_hash=? ORDER BY s.rowid""",
+                        (run_id, snapshot, plan_hash),
+                    )
+                )
+                if prior or row:
+                    if (
+                        tuple(r["slot_id"] for r in prior) != slots
+                        or any(
+                            r["profile"] != profile or r["job_id"] != prior[0]["job_id"]
+                            for r in prior
+                        )
+                        or (row and row["id"] != prior[0]["job_id"])
+                    ):
+                        raise RunError("job_conflict")
+                    return str(prior[0]["job_id"])
             if row:
                 if row["snapshot"] != snapshot or row["plan_hash"] != plan_hash:
                     raise RunError("job_conflict")
+                if kind == "intake":
+                    async with self.db.execute(
+                        "SELECT kind,profile FROM experiments WHERE job_id=?", (row["id"],)
+                    ) as cursor:
+                        existing = await cursor.fetchone()
+                    if not existing or tuple(existing) != (kind, profile):
+                        raise RunError("job_conflict")
                 return str(row["id"])
             if once and await self.db.execute_fetchall(
                 "SELECT 1 FROM jobs WHERE run_id=? AND snapshot=?", (run_id, snapshot)
@@ -48,6 +102,11 @@ class JobStore:
                 await self.db.execute(
                     "INSERT INTO experiments(job_id,profile,kind) VALUES(?,?,?)",
                     (job, profile, kind),
+                )
+            if slots:
+                await self.db.executemany(
+                    "INSERT INTO job_slots VALUES(?,?,?,?,?)",
+                    [(run_id, snapshot, plan_hash, k, job) for k in slots],
                 )
         return job
 

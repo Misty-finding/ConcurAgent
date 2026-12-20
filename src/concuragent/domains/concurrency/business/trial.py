@@ -15,7 +15,27 @@ from .oracle import EMPTY, Mode, Observation, observe, state
 READY = "CA_READY scheduling=0 consumers=0"
 
 
-def launch(image: str, stage: Path, env_file: Path, owner: str) -> None:
+def launch(
+    image: str,
+    stage: Path,
+    env_file: Path,
+    owner: str,
+    *,
+    matrix: bool = False,
+    seed: int | None = None,
+    trace: Path | None = None,
+) -> None:
+    capture = (
+        [
+            "--mount",
+            f"type=bind,source={trace.resolve()},target=/trace",
+            "-e",
+            "CCT_OUTPUT_DIR=/trace",
+        ]
+        if trace
+        else []
+    )
+    agent = "-javaagent:/trial/agent.jar=/trial/agent.properties " if trace else ""
     command(
         [
             "docker",
@@ -28,12 +48,18 @@ def launch(image: str, stage: Path, env_file: Path, owner: str) -> None:
             "--network",
             "concuragent-lab_default",
             *maven.LIMITS,
+            *capture,
             "--tmpfs",
             "/tmp:size=384m",
             "--log-opt",
             "max-size=256k",
             "--log-opt",
             "max-file=2",
+            *(
+                ["-e", f"CA_ATTEMPT={owner}", "-e", f"CCT_SEED={seed if seed is not None else '-'}"]
+                if matrix
+                else []
+            ),
             "--env-file",
             str(env_file),
             "--mount",
@@ -44,7 +70,7 @@ def launch(image: str, stage: Path, env_file: Path, owner: str) -> None:
             "sh",
             image,
             "-ec",
-            "cp /trial/app.jar /tmp/app.jar && exec java -Xmx384m -jar /tmp/app.jar "
+            "cp /trial/app.jar /tmp/app.jar && exec java -Xmx384m " + agent + "-jar /tmp/app.jar "
             "--spring.config.location=file:/trial/application.properties",
         ],
         stage,

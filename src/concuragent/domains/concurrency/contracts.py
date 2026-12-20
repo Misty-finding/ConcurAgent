@@ -9,6 +9,16 @@ class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
+class Capture(Contract):
+    schema_version: Literal[1] = 1
+    target: Literal["threads", "service"]
+    agent: str
+    image: str
+    fixture: str
+    engine: str
+    max_events: Literal[4096] = 4096
+
+
 class Scenario(Contract):
     source: Literal["CounterService.java"] = "CounterService.java"
     threads: Literal[8] = 8
@@ -18,6 +28,7 @@ class Scenario(Contract):
     image: str = ""
     driver_hash: str
     toolchain: str
+    capture: Capture | None = Field(default=None, exclude_if=lambda x: x is None)
 
 
 class Observation(Contract):
@@ -48,3 +59,4 @@ class Evidence(Contract):
     outcome: Literal["passed", "violated", "invalid", "unknown", "cancelled"]
     reason: str = ""
     cleanup: bool = False
+    jvm_ref: str = Field(default="", exclude_if=lambda x: not x)

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from concuragent.contracts.intake import Proposal
 from concuragent.contracts.run import RunError
 
 
@@ -50,6 +51,7 @@ ToolAction = Annotated[Read | Edit | Test | Recall | Study, Field(discriminator=
 class Experiment(Action):
     tool: Literal["experiment"] = "experiment"
     hypothesis: str = Field(min_length=1, max_length=600)
+    proposal: Proposal | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 AgentAction = Annotated[

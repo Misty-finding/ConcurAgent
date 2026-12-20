@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "batch_id": "scorebook-demo",
+  "group": "manual",
+  "items": [
+    {
+      "item_id": "shared-points",
+      "module": "scorebook",
+      "target": "检查同一 ScoreBook 实例上的 points 读写是否被覆盖",
+      "field": "points:I",
+      "tokens": 50000,
+      "turns": 8,
+      "seconds": 600,
+      "phase": "first",
+      "proposal": {
+        "schema_version": 1,
+        "entry_id": "e1",
+        "field": "points:I",
+        "reason": "先核对顺序入口中的计分路径。",
+        "citations": [{"start": 6, "end": 9}, {"start": 27, "end": 27}]
+      },
+      "followup": {
+        "schema_version": 1,
+        "entry_id": "e2",
+        "field": "points:I",
+        "reason": "若首轮未覆盖共享访问，改用登记的共享实例入口。",
+        "citations": [{"start": 6, "end": 9}, {"start": 28, "end": 28}]
+      }
+    }
+  ]
+}

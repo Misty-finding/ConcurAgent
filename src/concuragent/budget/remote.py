@@ -45,6 +45,16 @@ async def account(db: aiosqlite.Connection, run: str) -> dict[str, int]:
     return result
 
 
+async def balance_after(db: aiosqlite.Connection, run: str) -> tuple[int, int, bool]:
+    """After a terminal run, retain every still held or unaccounted request."""
+    pool = await account(db, run)
+    return (
+        max(0, pool["remaining"]),
+        max(0, pool["turn_limit"] - pool["turns"]),
+        bool(pool["held"] or pool["unknown"]),
+    )
+
+
 async def reserve_call(db: aiosqlite.Connection, run: str, charge: Charge) -> None:
     """在 R05 推进事务内原子准入。"""
     pool = await account(db, run)

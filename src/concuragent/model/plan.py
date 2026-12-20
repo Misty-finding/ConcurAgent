@@ -6,6 +6,7 @@ from pydantic import TypeAdapter
 
 from concuragent.contracts.agent import Reply
 from concuragent.contracts.frame import Frame
+from concuragent.contracts.intake import Proposal
 from concuragent.contracts.plan import AgentAction, Plan, ToolAction
 from concuragent.contracts.run import RunError
 from concuragent.storage.journal import Journal
@@ -18,10 +19,17 @@ def tool_call(reply: Reply) -> AgentAction:
     args = json.loads(reply.arguments)
     if not isinstance(args, dict) or "tool" in args:
         raise ValueError("invalid_tool_arguments")
+    if reply.name == "experiment" and "proposal" in args:
+        value = args["proposal"]
+        if not isinstance(value, dict):
+            raise ValueError("invalid_proposal")
+        args["proposal"] = Proposal.model_validate_json(json.dumps(value, allow_nan=False))
     return AGENT_ACTION.validate_python({"tool": reply.name, **args})
 
 
-async def check_call(log: Journal, frame: Frame, action: AgentAction) -> None:
+async def check_call(
+    log: Journal, frame: Frame, action: AgentAction, *, unique: bool = False
+) -> None:
     """恢复时重新绑定账本中的原生调用，拒绝只替换帧或调用 ID。"""
     rows = await log.db.execute_fetchall(
         "SELECT reply FROM model_calls WHERE run_id=? AND turn=? AND role=? AND state='settled'",
@@ -35,6 +43,12 @@ async def check_call(log: Journal, frame: Frame, action: AgentAction) -> None:
             and (reply.call_id or f"call_{frame.turn}") == frame.call_id
             and tool_call(reply) == action
         ):
+            if unique and await log.db.execute_fetchall(
+                """SELECT 1 FROM model_calls WHERE run_id=? AND turn<? AND state='settled'
+                AND json_extract(reply,'$.call_id')=?""",
+                (log.id, frame.turn, frame.call_id),
+            ):
+                raise RunError("duplicate_native_call")
             return
     except ValueError:
         pass

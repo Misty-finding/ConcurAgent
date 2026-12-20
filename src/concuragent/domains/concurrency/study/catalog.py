@@ -29,7 +29,7 @@ def lines(rows: list[Json]) -> str:
 
 
 def owned(folder: Path, name: str) -> Path:
-    if not re.fullmatch(r"(?:[a-z_]+/)?[a-z-]+\.jsonl?", name):
+    if not re.fullmatch(r"(?:variants/[a-z_]+/)?[a-z-]+\.jsonl?", name):
         raise RunError("invalid_study_name")
     path = folder / "study" / name
     if (
@@ -41,8 +41,10 @@ def owned(folder: Path, name: str) -> Path:
 
 
 def freeze(folder: Path, name: str, text: str) -> str:
-    if len(text.encode()) > 4 * 1024**2 or any(
-        len(row.encode()) > 131072 for row in text.splitlines()
+    if (
+        len(text.encode()) > 4 * 1024**2
+        or name.endswith(".jsonl")
+        and any(len(row.encode()) > 131072 for row in text.splitlines())
     ):
         raise RunError("study_size")
     owned(folder, name)
@@ -231,7 +233,11 @@ def analyze(work: Path, snapshot: str, settlement: bool = False) -> tuple[Json, 
             "group_buy_order.complete_count",
         ],
         mapper=dict(path=source.XML, **mapper.model_dump()),
-        hypothesis="同键重试可能越过检查，重复更新团队计数",
+        hypothesis=(
+            "同一待结算订单重复回调是否多次累计完成人数"
+            if settlement
+            else "同键重试可能越过检查，重复更新团队计数"
+        ),
         counter_evidence=["按订单加锁和状态条件更新可能排除重复写入"],
         gaps=[*missing, "静态调用仅按语法识别，代理、异步调度和事务实际生效范围待运行证据"],
         site_count=len(sites),

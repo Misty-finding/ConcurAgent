@@ -12,11 +12,12 @@ from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.frame import Frame
 from concuragent.contracts.plan import Receipt
 from concuragent.contracts.run import RunError
+from concuragent.domains.concurrency.diagnosis import Decision
 from concuragent.observability.metrics import summarize
 from concuragent.policy.approvals import task_identity
 from concuragent.reports import diagnosis
 from concuragent.runtime.session import run_folder
-from concuragent.storage.artifacts import get
+from concuragent.storage.artifacts import digest, get
 from concuragent.storage.db import database
 from concuragent.storage.journal import Journal
 from concuragent.tools.invoke import page
@@ -80,7 +81,11 @@ async def query(
                 ):
                     raise RunError("task_changed")
                 decision, evidence = await diagnosis.recompute(
-                    log, folder, AgentSpec.model_validate(plan), frame, row["status"] == "completed"
+                    log,
+                    folder,
+                    AgentSpec.model_validate_json(row["plan"]),
+                    frame,
+                    row["status"] == "completed",
                 )
                 data.update(decision.model_dump(mode="json"))
                 data.update(evidence)
@@ -93,6 +98,7 @@ async def query(
                         "goal": "diagnose",
                         "business": plan.get("business"),
                         "counter": plan.get("counter"),
+                        **({"intake": plan["intake"]} if plan.get("intake") else {}),
                     },
                 )
             elif command == "report" and plan["goal"] == "inspect":
@@ -146,6 +152,36 @@ async def query(
                     approval = await cur.fetchone()
                 if approval:
                     data["approval"] = {**dict(approval), "action": json.loads(frame.response)}
+                    if plan.get("intake"):
+                        from concuragent.domains.concurrency.intake.agent import approval_view
+
+                        data["approval"]["intake"] = await asyncio.to_thread(
+                            approval_view, folder, frame.experiment_plan
+                        )
+                        data["approval"]["intake"]["plan_only"] = plan.get(
+                            "intake_plan_only", False
+                        )
+                    if plan.get("collect_jvm"):
+                        data["approval"]["capture"] = json.loads(frame.experiment_plan)["capture"]
+                    if plan.get("matrix"):
+                        raw = json.loads(frame.experiment_plan)
+                        data["approval"]["matrix"] = {
+                            k: raw[k]
+                            for k in (
+                                "target",
+                                "slots",
+                                "seeds",
+                                "driver_seed",
+                                "repeats",
+                                "variants",
+                            )
+                        }
+                        data["approval"]["matrix"].update(
+                            plan_hash=digest(frame.experiment_plan.encode()),
+                            requests=(17 if raw.get("setup") else 16) * raw["slots"],
+                            setup=raw.get("setup"),
+                            case=plan["business"],
+                        )
         if command == "trace":
             events = await log.events()
             rows = await db.execute_fetchall(
@@ -177,6 +213,22 @@ async def query(
             elif ref and await db.execute_fetchall(
                 "SELECT 1 FROM jobs WHERE run_id=? AND state='done' AND result_ref=?", (key, ref)
             ):
+                obj = ref
+            elif ref and frame.diagnosis_ref:
+                # 只开放本次已发布裁决实际引用的矩阵原件，不能按任意对象摘要取文件。
+                decision = Decision.model_validate_json(
+                    get(folder / "objects", frame.diagnosis_ref)
+                )
+                index = decision.evidence_index
+                if (
+                    index.run_id != key
+                    or index.snapshot != frame.origin
+                    or index.job_id != frame.job_id
+                    or index.producer
+                    not in ("concuragent/p5.2", "concuragent/p5.5", "concuragent/intake-v1")
+                    or ref not in index.input_refs
+                ):
+                    raise RunError("unknown_receipt")
                 obj = ref
             else:
                 raise RunError("unknown_receipt")

@@ -24,6 +24,8 @@ AGENT_COMMANDS = (
     "gc",
     "counter",
     "business",
+    "intake",
+    "intake-batch",
     "report",
     "approve",
     "deny",
@@ -40,6 +42,16 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
         p = commands.add_parser(name)
         p.add_argument("--state-dir", type=Path)
         p.add_argument("--json", action="store_true")
+        if name == "intake-batch":
+            from concuragent.app.intake_batch import register
+
+            register(p)
+            continue
+        if name == "intake":
+            from concuragent.app.intake import register
+
+            register(p)
+            continue
         if name in ("ask", "counter", "business", "approve", "deny"):
             p.add_argument("--profile", type=Path)
         if name in ("ask", "counter", "business", "remember", "sessions"):
@@ -47,12 +59,19 @@ def register_agent(commands: argparse._SubParsersAction[argparse.ArgumentParser]
         if name in ("ask", "counter", "business", "sessions"):
             p.add_argument("--session", default="")
         if name in ("counter", "business"):
+            p.add_argument(
+                "--collect-jvm", action="store_true", help="审批前冻结受限采集方案；默认关闭"
+            )
             if name == "counter":
                 p.add_argument("--backend", choices=("local", "docker"), default="docker")
             else:
                 p.add_argument(
                     "--case", choices=("original", "injected", "dirty"), default="original"
                 )
+                p.add_argument("--matrix", choices=("lock", "settlement"))
+                p.add_argument("--cct-seed", type=int, action="append", default=[])
+                p.add_argument("--driver-seed", type=int)
+                p.add_argument("--repeats", type=int, choices=(1, 2), default=1)
             p.add_argument("--demo", action="store_true")
             p.add_argument("--model")
             p.add_argument("--tokens", type=int)
@@ -95,6 +114,14 @@ async def agent_command(home: Path, args: argparse.Namespace) -> dict[str, Any]:
         from concuragent.storage.gc import collect_orphans
 
         return {"text": f"已回收缓存与无引用工件：{await collect_orphans(home,args.days)}"}
+    if name == "intake-batch":
+        from concuragent.app.intake_batch import launch as launch_batch
+
+        return await launch_batch(home, args)
+    if name == "intake":
+        from concuragent.app.intake import launch as launch_intake
+
+        return await launch_intake(home, args)
     if name in ("counter", "business"):
         from concuragent.app.experiment import launch
 
@@ -116,8 +143,8 @@ async def agent_command(home: Path, args: argparse.Namespace) -> dict[str, Any]:
             else:
                 await reconcile(db, args.request_id, args.actual)
         return {"text": "已保存"}
-    url, model = profile(args.profile)
     if name == "ask":
+        url, model = profile(args.profile)
         if not (args.model or model):
             raise RunError("missing_model")
         spec = AgentSpec(
@@ -134,7 +161,19 @@ async def agent_command(home: Path, args: argparse.Namespace) -> dict[str, Any]:
         )
     else:
         key = args.run_id
+        async with database(home) as db:
+            batched = bool(
+                await db.execute_fetchall(
+                    """SELECT 1 FROM agent_runs a JOIN intake_rounds r USING(client_key)
+                WHERE a.run_id=?""",
+                    (key,),
+                )
+            )
+        if not batched:
+            profile(args.profile)
         await approve(home, key, args.action_hash, "allow" if name == "approve" else "deny")
+        if batched:
+            return await query(home, key)
 
     def emit(delta: str) -> None:
         if not args.json and sys.stderr.isatty():

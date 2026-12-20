@@ -124,7 +124,11 @@ class Agent:
                 return "R04", empty
             case "R04":
                 self.provider.headers(self.spec)
-                f.notes = [] if self.spec.matrix else await recall(db, self.project, work)
+                f.notes = (
+                    []
+                    if self.spec.matrix or self.spec.intake
+                    else await recall(db, self.project, work)
+                )
                 remaining = (await account(db, key))["remaining"]
                 payload = await asyncio.to_thread(
                     build, self.spec, f, self.folder, min(self.spec.window, remaining)
@@ -167,6 +171,8 @@ class Agent:
                     f.verification = "stale"
                 return "R10", empty
             case "R10":
+                if self.spec.intake and f.history[-1].tool == "experiment":
+                    return "V03", empty
                 return ("V01" if f.auto_test else self.next_turn(f)), empty
             case "V01":
                 if diagnosing:
@@ -227,6 +233,10 @@ class Agent:
                 return "END", empty
             case "R12":
                 if f.waiting == "job":
+                    if self.spec.intake and await db.execute_fetchall(
+                        "SELECT 1 FROM jobs WHERE id=? AND state='cancelled'", (f.job_id,)
+                    ):
+                        raise RunError("cancelled")
                     try:
                         return "T05", await experiments.collect(self.log, f, self.folder, self.spec)
                     except ValueError as exc:
@@ -243,17 +253,48 @@ class Agent:
             raise RunError("invalid_tool_arguments") from exc
         if node in {"T01", "T02", "T03", "T04"}:
             if self.spec.experimental:
-                experiments.check(self.spec, f, action)
+                try:
+                    experiments.check(self.spec, f, action)
+                except RunError as exc:
+                    from concuragent.domains.concurrency.intake.agent import CORRECTABLE
+
+                    if self.spec.intake and node == "T01" and str(exc) in CORRECTABLE:
+                        await check_call(self.log, f, action, unique=True)
+                        return self.retry(f, str(exc)), empty
+                    raise
             else:
                 check_tool(action, self.spec.goal, f.role == "review", False)
             if diagnosing:
-                await check_call(self.log, f, action)
+                await check_call(self.log, f, action, unique=bool(self.spec.intake))
         if node in {"T02", "T03", "T04"}:
             restricted = (isinstance(action, Edit) and not f.allow_edit) or (
                 isinstance(action, (Test, Experiment)) and (diagnosing or not f.allow_test)
             )
             if restricted:
-                ticket = identity(self.spec, key, turn, f.snapshot, f.response)
+                if self.spec.matrix or self.spec.collect_jvm or self.spec.intake:
+                    try:
+                        f.experiment_plan = await asyncio.to_thread(
+                            experiments.freeze, self.folder, self.spec, f
+                        )
+                    except RunError as exc:
+                        from concuragent.domains.concurrency.intake.agent import CORRECTABLE
+
+                        if (
+                            self.spec.intake
+                            and node == "T02"
+                            and not f.experiment_plan
+                            and str(exc) in CORRECTABLE
+                        ):
+                            return self.retry(f, str(exc)), empty
+                        raise
+                if self.spec.intake:
+                    from concuragent.domains.concurrency.intake.evidence import JobProfile
+                    from concuragent.storage.intake import bind_plan
+
+                    await bind_plan(
+                        db, key, JobProfile.model_validate_json(f.experiment_plan).plan_ref
+                    )
+                ticket = identity(self.spec, key, turn, f.snapshot, f.response, f.experiment_plan)
                 if not await require(db, key, turn, ticket):
                     f.waiting = "approval"
                     f.resume_at = "T02"
@@ -262,6 +303,6 @@ class Agent:
         if self.spec.experimental and isinstance(action, Experiment) and node == "T04":
             if f.action_hash != digest((f.snapshot + action.model_dump_json()).encode()):
                 raise RunError("action_changed")
-            await experiments.submit(self.log, f, self.spec)
+            await experiments.submit(self.log, f, self.spec, folder=self.folder)
             return "R12", empty
         return await tool_tick(node, f, self.spec.goal, self.folder, action)

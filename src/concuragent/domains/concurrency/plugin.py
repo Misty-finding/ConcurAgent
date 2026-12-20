@@ -26,10 +26,20 @@ from .assertions import evaluate, schedule
 from .build import profile
 from .business import contract, project, source
 from .contracts import Evidence, Scenario
+from .jvm import tools as jvm
+from .study import audit, observe
+from .study import schedule as batch
 
 
 def check(spec: AgentSpec, f: Frame, action: AgentAction) -> None:
     check_tool(action, spec.goal, f.role == "review", spec.experimental)
+    if spec.intake:
+        from .intake import agent as intake
+
+        intake.check(spec, f, action)
+        return
+    if isinstance(action, Experiment) and action.proposal is not None:
+        raise RunError("intake_proposal_disabled")
     if isinstance(action, Study) and (not spec.matrix or not f.study_ref):
         raise RunError("study_disabled")
     required = set(project.focus(spec.matrix)) if spec.business else {"CounterService.java"}
@@ -60,21 +70,87 @@ def check(spec: AgentSpec, f: Frame, action: AgentAction) -> None:
         raise RunError("reproduce_before_edit")
 
 
-async def submit(log: Journal, f: Frame, agent: AgentSpec) -> None:
-    if agent.matrix:
+def freeze(folder: Path, agent: AgentSpec, f: Frame) -> str:
+    if agent.intake:
+        from .intake import agent as intake
+
+        if f.experiment_plan:
+            return intake.verify_profile(folder, agent, f).model_dump_json()
+        return intake.freeze(folder, agent, f)
+    if agent.counter and agent.collect_jvm:
+        base = profile(agent.counter)
+        config = jvm.freeze("threads", base.image or profile("docker").image)
+        raw = base.model_copy(update={"capture": config}).model_dump_json()
+        if f.experiment_plan and f.experiment_plan != raw:
+            raise RunError("plan_drift")
+        return raw
+    if not agent.business or not agent.matrix:
         raise RunError("missing_matrix_plan")
+    plan = (
+        batch.load(folder, digest(f.experiment_plan.encode()))
+        if f.experiment_plan
+        else batch.freeze(
+            folder,
+            f.study_ref,
+            contract.plan(agent.business),
+            agent.matrix,
+            agent.cct_seeds,
+            agent.repeats,
+            agent.driver_seed,
+            agent.collect_jvm,
+        )
+    )
+    if bool(plan.capture) != agent.collect_jvm:
+        raise RunError("plan_drift")
+    if (
+        plan.study_ref,
+        plan.snapshot,
+        plan.target,
+        plan.seeds,
+        plan.repeats,
+        plan.driver_seed,
+        plan.environment.case,
+    ) != (
+        f.study_ref,
+        f.origin,
+        agent.matrix,
+        agent.cct_seeds,
+        agent.repeats,
+        agent.driver_seed,
+        agent.business,
+    ):
+        raise RunError("plan_drift")
+    return plan.model_dump_json()
+
+
+async def submit(log: Journal, f: Frame, agent: AgentSpec, *, folder: Path | None = None) -> None:
     if agent.goal == "inspect":
         raise RunError("inspect_read_only")
     if agent.goal == "diagnose":
-        expected = identity(agent, log.id, f.turn, f.snapshot, f.response)
+        expected = identity(agent, log.id, f.turn, f.snapshot, f.response, f.experiment_plan)
         if f.snapshot != f.origin or f.approved_hash != expected:
             raise RunError("approval_stale")
         check(agent, f, Experiment.model_validate_json(f.response))
-    spec: Scenario | contract.Business
-    if agent.business:
+    if agent.intake:
+        from .intake import agent as intake
+
+        if folder is None:
+            raise RunError("missing_intake_workspace")
+        await intake.submit(log, f, agent, folder)
+        return
+    spec: Scenario | contract.Business | batch.Plan
+    slots: tuple[str, ...] = ()
+    if agent.matrix:
+        spec = batch.Plan.model_validate_json(f.experiment_plan)
+        slots = tuple(r["slot_id"] for r in batch.matrix(spec))
+    elif agent.business:
         spec = await asyncio.to_thread(contract.plan, agent.business)
     elif agent.counter:
-        spec = await asyncio.to_thread(profile, agent.counter)
+        spec = (
+            Scenario.model_validate_json(f.experiment_plan)
+            if agent.collect_jvm
+            else await asyncio.to_thread(profile, agent.counter)
+        )
     else:
         raise RunError("experiment_disabled")
     plan = spec.model_dump_json()
@@ -87,7 +163,8 @@ async def submit(log: Journal, f: Frame, agent: AgentSpec) -> None:
         digest(plan.encode()),
         f.snapshot,
         profile=plan,
-        kind="business" if agent.business else "counter",
+        slots=slots,
+        kind="matrix" if agent.matrix else "business" if agent.business else "counter",
         once=agent.goal == "diagnose",
     )
     f.waiting = "job"
@@ -95,13 +172,19 @@ async def submit(log: Journal, f: Frame, agent: AgentSpec) -> None:
 
 
 async def collect(log: Journal, f: Frame, folder: Path, agent: AgentSpec) -> Change:
+    if agent.intake:
+        from .intake import agent as intake
+
+        return await intake.collect(log, f, folder, agent)
     job = await JobStore(log.db).inspect(log.id, f.job_id)
     if job["state"] != "done":
         raise RunError("job_not_finished")
     result_ref = str(job["result_ref"])
     raw = await asyncio.to_thread(get, folder / "objects", result_ref)
-    evidence: Evidence | contract.Result
-    if agent.business:
+    evidence: Evidence | contract.Result | observe.Result
+    if agent.matrix:
+        evidence = observe.Result.model_validate_json(raw)
+    elif agent.business:
         evidence = contract.Result.model_validate_json(raw)
         contract.qualify(evidence)
     else:
@@ -120,6 +203,8 @@ async def collect(log: Journal, f: Frame, folder: Path, agent: AgentSpec) -> Cha
         or job["snapshot"] != f.snapshot
     ):
         raise RunError("experiment_mismatch")
+    if isinstance(evidence, observe.Result):
+        await asyncio.to_thread(audit.inspect, folder / "objects", evidence)
     f.pending = await asyncio.to_thread(
         receipt, evidence, result_ref, f.turn, Experiment.model_validate_json(f.response), folder
     )
@@ -129,15 +214,22 @@ async def collect(log: Journal, f: Frame, folder: Path, agent: AgentSpec) -> Cha
 
 
 def receipt(
-    evidence: Evidence | contract.Result,
+    evidence: Evidence | contract.Result | observe.Result,
     result_ref: str,
     turn: int,
     action: Experiment,
     folder: Path | None = None,
 ) -> Receipt:
     """报告复算与 worker 签收使用同一确定性摘要；复算时不写入对象。"""
-    if isinstance(evidence, contract.Result):
-        observations: object = [
+    observations: object
+    if isinstance(evidence, observe.Result):
+        observations = dict(
+            executed=len(evidence.trials),
+            skipped=len(evidence.skipped),
+            violations=sum(t.verdict == "violated" for t in evidence.trials),
+        )
+    elif isinstance(evidence, contract.Result):
+        observations = [
             dict(
                 mode=s.data.mode,
                 http=len(s.data.responses),

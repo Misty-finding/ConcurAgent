@@ -221,7 +221,30 @@ async def execute(
             from concuragent.domains.concurrency.business.demo import provider as business_demo
 
             provider = business_demo(config["business"])
+        if config.get("intake_manual") is not None:
+            from concuragent.app.intake import manual_provider
+
+            manual = AgentSpec.model_validate_json(current["plan"]).intake_manual
+            assert manual is not None
+            provider = manual_provider(manual)
         with writer(folder):
+            if config.get("intake_previous"):
+                from concuragent.reports.intake_batch import verify_run_dependency
+                from concuragent.storage.intake import one
+
+                row = await log.load()
+                saved = Frame.model_validate_json(row["frame"])
+                job = await one(
+                    db, "SELECT state FROM jobs WHERE id=? AND run_id=?", (saved.job_id, run_id)
+                )
+                cancelled = await one(db, "SELECT cancel FROM agent_runs WHERE run_id=?", (run_id,))
+                # Final or cancelled runs may still collect work that already finished.
+                if (
+                    row["status"] not in TERMINAL
+                    and (not job or job["state"] not in ("done", "cancelled"))
+                    and not (cancelled and cancelled["cancel"] and not job)
+                ):
+                    await verify_run_dependency(home, run_id)
             while True:
                 row = await log.load()
                 if row["status"] == "waiting":

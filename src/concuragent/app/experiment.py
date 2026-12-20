@@ -32,7 +32,14 @@ async def launch(home: Path, args: argparse.Namespace) -> dict[str, Any]:
         if business
         else "CounterService.java 中 24 次递增是否丢失更新"
     )
+    if business and args.matrix == "settlement":
+        target = "同一待结算订单重复支付回调是否多次增加团队完成人数"
     spec = AgentSpec(
+        collect_jvm=args.collect_jvm,
+        matrix=args.matrix if business else None,
+        cct_seeds=tuple(args.cct_seed) if business else (),
+        repeats=args.repeats if business else 1,
+        driver_seed=args.driver_seed if business else None,
         prompt=(
             f"仅静态检查{target}，引用源码位置并说明局限。"
             if args.goal == "inspect"

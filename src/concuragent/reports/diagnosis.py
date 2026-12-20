@@ -11,19 +11,29 @@ from concuragent.contracts.run import RunError
 from concuragent.domains.concurrency import assertions, plugin
 from concuragent.domains.concurrency.business import contract, project
 from concuragent.domains.concurrency.contracts import Evidence, Observation
-from concuragent.domains.concurrency.diagnosis import Decision, EvidenceIndex, Location, decide
+from concuragent.domains.concurrency.diagnosis import (
+    Decision,
+    EvidenceIndex,
+    Location,
+    decide,
+)
+from concuragent.domains.concurrency.intake import agent as intake
+from concuragent.domains.concurrency.jvm import analysis
+from concuragent.domains.concurrency.study import audit, observe
 from concuragent.model.plan import tool_call
 from concuragent.policy.approvals import identity
 from concuragent.reports import business
+from concuragent.reports import intake as intake_report
 from concuragent.storage.artifacts import digest, get, put
 from concuragent.storage.journal import Journal
 
 Json = dict[str, Any]
 
 
-def _counter(e: Evidence, row: Json, spec: AgentSpec) -> Json:
+def _counter(e: Evidence, row: Json, spec: AgentSpec, objects: Path) -> Json:
     if (
         row["kind"] != "counter"
+        or bool(e.scenario.capture) != spec.collect_jvm
         or e.scenario.backend != spec.counter
         or e.scenario.model_dump_json() != row["profile"]
         or e.contract_hash != row["plan_hash"]
@@ -49,18 +59,49 @@ def _counter(e: Evidence, row: Json, spec: AgentSpec) -> Json:
                 raise RunError("assertion_mismatch")
         if assertions.evaluate(e.scenario, e.trials) != e.outcome:
             raise RunError("assertion_mismatch")
-    return {**e.model_dump(mode="json"), "result_ref": row["result_ref"]}
+    data = {**e.model_dump(mode="json"), "result_ref": row["result_ref"]}
+    if e.jvm_ref and e.scenario.capture:
+        data["jvm"] = analysis.inspect(
+            objects, e.jvm_ref, e.scenario.capture, row["run_id"], e.job_id, e.contract_hash
+        )
+        data["input_refs"] = data["jvm"]["refs"]
+    return data
 
 
 def _load(
-    objects: Path, key: str, spec: AgentSpec, row: Json
-) -> tuple[Evidence | contract.Result, Json]:
+    objects: Path, key: str, spec: AgentSpec, row: Json, study_ref: str
+) -> tuple[Evidence | contract.Result | observe.Result, Json]:
     raw = get(objects, row["result_ref"])
+    if spec.matrix:
+        matrix = observe.Result.model_validate_json(raw)
+        plan = matrix.scenario
+        if (
+            row["kind"] != "matrix"
+            or row["id"] != matrix.job_id
+            or row["profile"] != plan.model_dump_json()
+            or row["plan_hash"] != matrix.contract_hash
+            or row["snapshot"] != matrix.snapshot
+            or plan.run_id != key
+            or plan.study_ref != study_ref
+            or plan.target != spec.matrix
+            or plan.environment.case != spec.business
+            or plan.seeds != spec.cct_seeds
+            or plan.repeats != spec.repeats
+            or plan.driver_seed != spec.driver_seed
+            or bool(plan.capture) != spec.collect_jvm
+        ):
+            raise RunError("experiment_mismatch")
+        details = audit.inspect(objects, matrix)
+        return matrix, {
+            **matrix.model_dump(mode="json"),
+            **details,
+            "result_ref": row["result_ref"],
+        }
     if spec.business:
         result = contract.Result.model_validate_json(raw)
         return result, business.describe(result, key, spec.business, row)
     counter = Evidence.model_validate_json(raw)
-    return counter, _counter(counter, row, spec)
+    return counter, _counter(counter, row, spec, objects)
 
 
 def _replay(
@@ -87,7 +128,7 @@ def _replay(
     # T06 与 R09 之间，回执已经提交但尚未移入 history。
     if items != f.history and not (not final and f.pending and items == [*f.history, f.pending]):
         raise RunError("receipt_mismatch")
-    for item, row in zip(items, calls, strict=True):
+    for i, (item, row) in enumerate(zip(items, calls, strict=True)):
         raw = get(objects, item.ref)
         refs.append(item.ref)
         if item.before != f.origin or item.after != f.origin:
@@ -108,16 +149,23 @@ def _replay(
                 or not item.end
                 or (action.end is not None and item.end != action.end)
                 or (spec.business and item.path not in project.focus(spec.matrix))
+                or (spec.intake and [item.path] != f.files)
                 or item.preview != raw[:300]
             ):
                 raise RunError("source_mismatch")
             locations.append(Location(path=item.path, start=item.start, end=item.end, ref=item.ref))
         elif isinstance(action, Experiment):
-            required = set(project.focus(spec.matrix)) if spec.business else {"CounterService.java"}
+            if action.proposal is not None and not spec.intake:
+                raise RunError("intake_proposal_disabled")
+            required = (
+                set(f.files)
+                if spec.intake
+                else set(project.focus(spec.matrix)) if spec.business else {"CounterService.java"}
+            )
             if required.difference(loc.path for loc in locations):
                 raise RunError("read_before_trial")
             if row["decision"] != "allow" or row["ticket"] != identity(
-                spec, key, item.turn, f.origin, action.model_dump_json()
+                spec, key, item.turn, f.origin, action.model_dump_json(), f.experiment_plan
             ):
                 raise RunError("approval_stale")
             record = records.pop(item.job_id, None)
@@ -131,11 +179,20 @@ def _replay(
                 or f.job_id != item.job_id
             ):
                 raise RunError("experiment_mismatch")
-            evidence, job = _load(objects, key, spec, record)
-            if item != plugin.receipt(evidence, item.result_ref, item.turn, action):
+            if spec.intake:
+                shadow = f.model_copy(
+                    update={"response": action.model_dump_json(), "history": items[:i]}
+                )
+                job = intake_report.replay_job(objects.parent, spec, shadow, record)
+                expected, _ = intake.make_receipt(job, f.origin, item.result_ref, item.turn, action)
+            else:
+                evidence, job = _load(objects, key, spec, record, f.study_ref)
+                expected = plugin.receipt(evidence, item.result_ref, item.turn, action)
+            if item != expected:
                 raise RunError("assertion_mismatch")
             job["hypothesis"] = item.hypothesis
             refs.append(item.result_ref)
+            refs.extend(job.get("input_refs", []))
         elif isinstance(action, Study):
             from concuragent.app.bindings import study_page
 
@@ -147,15 +204,34 @@ def _replay(
     if final and (records or not locations):
         raise RunError("missing_evidence")
     uncollected = [
-        _load(objects, key, spec, row)[1] for row in records.values() if row["state"] == "done"
+        (
+            intake_report.replay_job(objects.parent, spec, f, row)
+            if spec.intake
+            else _load(objects, key, spec, row, f.study_ref)[1]
+        )
+        for row in records.values()
+        if row["state"] == "done"
     ]
     index = EvidenceIndex(
+        producer=(
+            "concuragent/intake-v1"
+            if spec.intake
+            else (
+                "concuragent/p5.5"
+                if spec.collect_jvm
+                else "concuragent/p5.2" if spec.matrix else "concuragent/p5.0"
+            )
+        ),
         run_id=key,
         project_id=meta["project"],
         created_at=meta["created_at"],
         snapshot=f.origin,
         input_snapshot=f.input_snapshot or f.origin,
-        variant=spec.business or "counter",
+        variant=(
+            intake.load_module(objects.parent, spec).module_id
+            if spec.intake
+            else spec.business or "counter"
+        ),
         locations=tuple(locations),
         input_refs=tuple(refs),
         job_id=job["job_id"] if job else None,
@@ -163,7 +239,9 @@ def _replay(
         result_ref=job["result_ref"] if job else None,
         attempt_ids=tuple(t["attempt_id"] for t in job["trials"]) if job else (),
     )
-    decision = decide(objects, spec, index, job)
+    decision = (
+        intake_report.decision(index, job) if spec.intake else decide(objects, spec, index, job)
+    )
     if final and not f.diagnosis_ref:
         raise RunError("missing_diagnosis")
     if f.diagnosis_ref and (
@@ -235,6 +313,8 @@ def markdown(data: Json) -> str:
         "jvm_data_race": "JVM 数据竞争",
         "atomicity_violation": "原子区域违反",
     }
+    if data["findings"][0]["rule_version"] == "settlement-matrix-v1":
+        titles["business_concurrency"] = "重复结算是否由并发触发"
     usage = "模拟用量" if data["mode"] == "demo" else "账本用量"
     lines = [
         f"# 并发诊断 · {data['status']} · {data['recomputed']}",
@@ -286,10 +366,33 @@ def markdown(data: Json) -> str:
                     "",
                 ]
             )
+            for control in job.get("jvm", {}).get("cases", []):
+                lines.append(
+                    f"- JVM 对照 {control['case']} · {control['verdict']} · "
+                    f"{control['quality']} · {control.get('reason',control['status'])} · "
+                    f"关闭/开启耗时 {control['off_ms']}/{control['on_ms']} ms · {control['attempt']}"
+                )
+            for capture in job.get("captures", []):
+                lines.append(
+                    f"- 服务 JVM {capture['attempt']} · {capture['status']} · 事件 {capture['events']} · {capture['reason']}"
+                )
+            if "pairs" in job:
+                for pair in job["pairs"]:
+                    lines.append(
+                        f"- {pair['pair_id']} · 实跑 {pair['executed']}/2 · {pair['verdict']} · "
+                        f"服务端重叠 {pair['overlap']} · 命中 {pair['hits']} · "
+                        f"扰动 {pair['perturbations']} · {pair['reason'] or '对照完整'}"
+                    )
+                lines.append("")
             for trial in job["trials"]:
+                if job.get("kind") == "intake":
+                    lines.append(intake_report.attempt_line(trial))
+                    continue
                 if "data" in trial:
                     obs = trial["data"]
                     detail = f"{obs['mode']} · 主库 {business.triple(obs['actual'])} · HTTP {len(obs['responses'])} 次"
+                    if "slot_id" in trial:
+                        detail = f"{trial['slot_id']} · {detail} · 原件 {trial['raw_ref']}"
                 else:
                     detail = f"{trial['mode']} seed {trial['seed']} · 终值 {trial['actual']}/24"
                 lines.append(f"- {detail} · {trial['verdict']} · {trial['attempt_id']}")
