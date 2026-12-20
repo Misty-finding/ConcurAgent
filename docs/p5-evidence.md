@@ -1,6 +1,10 @@
 # P5 证据契约：从插桩结果到缺陷确认
 
-设计版本 v1。下列类型、逻辑文件名和示例是待实现的协议，不是 P4 已产出的文件。P4 已有 Anchor、Bundle、Observation、Sample、Result，能说明源码位置、构建摘要、MARK 和业务状态；尚无 JVM 变换清单、完整同步事件或 RAPID 结果。不得把历史 MARK 补写成内存访问事件。
+> [当前模块送测技术方案](module-intake.md) 统一规定开发顺序。沿用本页的证据门槛。直接线程样例的确认只适用于该次 JVM；未触达、采集无效、引擎失败不能计为未复现。
+
+设计版本 v1。下列类型、逻辑文件名和示例是协议及验收目标，是否已产出以具体运行的原始工件为准。P4 已有 Anchor、Bundle、Observation、Sample、Result，能说明源码位置、构建摘要、MARK 和业务状态；尚无 JVM 变换清单、完整同步事件或 RAPID 结果。不得把历史 MARK 补写成内存访问事件。
+
+这些证据用于核对[授权测试范围内的 Java 并发正确性](diagnostic-scope.md)。实验以合法测试输入和固定断言为准；原始快照、预置缺陷夹具、仅观察和时序扰动分开归档。单个探针命中或人工对照不能归因为原业务缺陷。
 
 ## 1. 身份与工件链
 
@@ -11,9 +15,10 @@ ArtifactRef 包含内容 SHA-256、媒体类型、长度、访问范围和保留
 | 阶段 | 结构化产物 | 必备内容 |
 |---|---|---|
 | 入口与候选 | ProjectProfile、SourceRef、RiskCandidate、Hypothesis | 模块、入口、符号与版本、资源身份、并发前提、待证命题、支持/反对引用、替代解释与证伪条件 |
-| T03 / E01–E03 | ScenarioContract、TrialPlan、SchedulePlan、AdmissionReceipt | 受信不变量、允许响应、合法输入摘要、观察键、覆盖条件、试验槽和变体、实际授权范围与上限 |
+| 工程理解 / 计划冻结前 | ConcurrencyStructure、ProbeCatalog | 风险访问、合法语句、原始位置、允许动作、未解边及排除依据 |
+| 计划冻结 / T03 / E01–E03 | ScenarioContract、InstrumentationPlan、SchedulePlan、TrialPlan、AdmissionReceipt | 受信不变量、允许响应、输入、观察键、覆盖条件、每变体选点和矩阵摘要、实际授权范围与上限 |
 | E04–E06 | BuildResult、FixtureReceipt、BaselineResult | 原始构建、工具链与镜像、独立初态、后台隔离、合法串行与等量对照结果 |
-| E07 | ProbeCatalog、InstrumentationPlan、**InstrumentationResult** | 选择的锚点、实际应用/跳过/拒绝、前后字节摘要、逐点行映射、受控差异引用 |
+| E07 | **InstrumentationResult**、locmap.json | 按冻结引用重读目录与选点，记录应用/跳过/拒绝、前后字节摘要、逐点行映射、受控差异引用 |
 | E08–E10 | BuildResult、**TransformResult**、ProbeHitReport、ScheduleResult | JAR 验证、目标 JVM 真实加载与转换、命中线程和时序、请求关联、计划与实际调度偏差 |
 | E09–E12 | TrialResult、Observation、AssertionResult | 初态、请求及响应清单、业务键、主库和缓存实值、复制状态、重叠及完整性、期望与实测、反例引用 |
 | E11 / E13 前 | **TraceManifest、TraceQuality** | 事件块、位置表、完成标志、丢失与未建模边、按命题/算法列出的适用性 |
@@ -24,6 +29,18 @@ ArtifactRef 包含内容 SHA-256、媒体类型、长度、访问范围和保留
 **交付形态**：模型只收到少量候选、裁决、缺口和有界证据页；人可读 Markdown；JSON 清单面向离线复核。报告必须能从 Finding 沿输入引用反查至观测或原始事件及源码。原始文件受限，导出包另做脱敏清单；若缺少复算所需原件，明确标为仅供阅读。
 
 ## 2. 插桩有四份不同的结果
+
+### 插桩前的文件接口（先生成，再消费）
+
+完整协议见[插桩前选点与多 seed 试验](p5-instrumentation.md)。源头是 `concurrency-structure.json`。每个变体单独选点，`trial-matrix.jsonl` 区分客户端 `driver_seed` 与服务端 `cct_seed`，同时绑定采集开关、重复号和串行/并发配对。选点与矩阵在审批前封存，E07 不临时生成或替换。扰动明细 `cct-decisions.jsonl` 在运行后另存。
+
+工程理解阶段先产出 `probe-catalog.jsonl`，一行一个可插入的完整 Java 语句位置。在受信目录内按场景和目的选择后冻结 `instrumentation-plan.jsonl`，一行一个选中点，含 site_id、相对路径、声明类和方法、原始行、源码与锚点摘要、插入方向、热度、目的和受信动作。程序先落盘并记录 SHA-256，插桩器按摘要重读，逐项对照原始目录、来源版本和模板白名单，整批检查通过后才改一次性副本。拒绝重复 ID、路径穿越、错版本、半条语句、任意 Java 表达式和不在目录中的位置。插桩后另存位置映射和差异，执行日志不能替代计划。
+
+按变体 × seed × 重复序号生成试验槽。保留无插桩、只观察和有界扰动等可比变体；建议 seed 17、41、83。构建键包含源码、模板和选点计划，同一构建切换运行期 seed 无需重编。每次尝试使用独立初态、作用域和收据，归档实际参数、命中与扰动决策；种子复用随机策略，不保证 OS 交错相同。运行时的 MARK/扰动记录和 JVM 事件流分离，前者不能送入 RAPID 冒充访存。
+
+旧 ConcurFlow 的 `cct/catalog.py`、`cct/contracts.py` 与 `workflow/nodes/entry.py` 使用 JSON 目录和结构化计划，运行时另写 JSONL。这次把插桩前的选点显式升级为 JSONL 接口，沿用位置映射、热度、次数和时延预算思路。
+
+### 执行结果
 
 1. **应用**：`instrumentation.json` 逐项列出 site_id、目的、类型、模块、类、方法描述符、操作位置、锚点摘要、模板版本、计划/实际数量、拒绝原因。源码变换记录 source_before/after、插入范围、原语句移动位置、diff_ref；多点按文件累计偏移，生成行标 synthetic，漂移或额外文件变化则整批拒绝。
 2. **构建**：`build.json` 记录基线与各变体独立缓存键、验证后的 JAR、内嵌类摘要、驱动和配置摘要、构建时间与诊断。仅运行时字节码增强允许使用相同应用 JAR，但必须区分启动配方、采集 JAR 与实际加载类。

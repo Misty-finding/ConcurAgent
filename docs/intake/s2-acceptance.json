@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "batch_id": "s2-local-acceptance",
+  "group": "manual",
+  "items": [
+    {
+      "item_id": "thread-positive",
+      "module": "jvm-demo",
+      "target": "核对 value:I 的共享实例读写覆盖与 HB 证据",
+      "field": "value:I",
+      "tokens": 50000,
+      "turns": 8,
+      "seconds": 1800,
+      "phase": "first",
+      "proposal": {
+        "schema_version": 1,
+        "entry_id": "t01",
+        "field": "value:I",
+        "reason": "检查普通共享对象入口",
+        "citations": [
+          {
+            "start": 8,
+            "end": 11
+          },
+          {
+            "start": 50,
+            "end": 50
+          }
+        ]
+      }
+    },
+    {
+      "item_id": "thread-monitor",
+      "module": "jvm-demo",
+      "target": "核对 value:I 的共享实例读写覆盖与 HB 证据",
+      "field": "value:I",
+      "tokens": 50000,
+      "turns": 8,
+      "seconds": 1800,
+      "phase": "first",
+      "proposal": {
+        "schema_version": 1,
+        "entry_id": "t02",
+        "field": "value:I",
+        "reason": "检查通过同一监视器访问的入口",
+        "citations": [
+          {
+            "start": 8,
+            "end": 17
+          },
+          {
+            "start": 51,
+            "end": 51
+          }
+        ]
+      }
+    },
+    {
+      "item_id": "score-shared",
+      "module": "scorebook",
+      "target": "核对 points:I 的共享实例读写覆盖与 HB 证据",
+      "field": "points:I",
+      "tokens": 50000,
+      "turns": 8,
+      "seconds": 1800,
+      "phase": "first",
+      "proposal": {
+        "schema_version": 1,
+        "entry_id": "e2",
+        "field": "points:I",
+        "reason": "检查两个工作线程经过同一接收对象的入口",
+        "citations": [
+          {
+            "start": 6,
+            "end": 9
+          },
+          {
+            "start": 28,
+            "end": 28
+          }
+        ]
+      }
+    },
+    {
+      "item_id": "score-monitor",
+      "module": "scorebook",
+      "target": "核对 points:I 的共享实例读写覆盖与 HB 证据",
+      "field": "points:I",
+      "tokens": 50000,
+      "turns": 8,
+      "seconds": 1800,
+      "phase": "first",
+      "proposal": {
+        "schema_version": 1,
+        "entry_id": "e3",
+        "field": "points:I",
+        "reason": "检查带共同监视器的入口",
+        "citations": [
+          {
+            "start": 6,
+            "end": 15
+          },
+          {
+            "start": 29,
+            "end": 29
+          }
+        ]
+      }
+    },
+    {
+      "item_id": "score-serial",
+      "module": "scorebook",
+      "target": "核对 points:I 的共享实例读写覆盖与 HB 证据",
+      "field": "points:I",
+      "tokens": 50000,
+      "turns": 8,
+      "seconds": 1800,
+      "phase": "first",
+      "proposal": {
+        "schema_version": 1,
+        "entry_id": "e1",
+        "field": "points:I",
+        "reason": "检查顺序入口",
+        "citations": [
+          {
+            "start": 6,
+            "end": 9
+          },
+          {
+            "start": 27,
+            "end": 27
+          }
+        ]
+      }
+    },
+    {
+      "item_id": "score-distinct",
+      "module": "scorebook",
+      "target": "核对 points:I 的共享实例读写覆盖与 HB 证据",
+      "field": "points:I",
+      "tokens": 50000,
+      "turns": 8,
+      "seconds": 1800,
+      "phase": "first",
+      "proposal": {
+        "schema_version": 1,
+        "entry_id": "e4",
+        "field": "points:I",
+        "reason": "检查两个不同接收对象的入口",
+        "citations": [
+          {
+            "start": 6,
+            "end": 9
+          },
+          {
+            "start": 30,
+            "end": 30
+          }
+        ]
+      }
+    }
+  ]
+}

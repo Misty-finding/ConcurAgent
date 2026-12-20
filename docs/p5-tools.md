@@ -1,6 +1,8 @@
 # P5 工具目录、记忆和运行 Trace
 
-本文是接口设计。P4 提供 read、recall、edit、test、experiment 等动作以及内部业务驱动。以下是诊断模式目标，不代表已有这些命令。
+> [当前模块送测技术方案](module-intake.md) 统一规定开发顺序。本页是能力目录。首版仅取受限源码与入口查询、计划提案、实验回执及复核；当前业务 `study` 不等于通用工程检索。
+
+本文记录诊断模式的接口设计；工具是否可用以当前分支为准。[P5.0 诊断手册](diagnose.md)记录已交付入口，P4 的编辑用于解释历史流程。模型读获准快照、拟实验计划、查询结果；动态执行由隔离环境中的受信执行器消费已批准的固定计划。详见[诊断用途与实验范围](diagnostic-scope.md)。
 
 ## 1. 让模型决定查什么，让执行器决定如何安全地查
 
@@ -28,14 +30,17 @@
 | 能力及角色 | 关键输入 → 输出 | 限制 |
 |---|---|---|
 | 拟 `propose_hypothesis` | 来源位置、同一资源条件、预期交错、可能反证 → Hypothesis | 必须可证伪；明确缺哪些运行证据 |
-| 查 `list_scenarios` / 拟 `plan_experiment` | 假设、合同 ID、输入集、基线、重复槽、扰动配置 → TrialPlan | 契约由项目方冻结；模型不能改成功码、初态、断言、资源池或阈值 |
-| 查 `list_probe_sites` / 拟 `plan_instrumentation` | 方法范围、目标事件、合法 site_id → ProbeCatalog / InstrumentationPlan | 仅从目录选择 MARK、允许的调度点或 JVM 采集范围；说明为何需要该点 |
-| 拟 `plan_schedule` | 参与者、合法屏障点、顺序、seed、时限 → SchedulePlan | 校验可达性、互斥区域、超时释放与配额；禁止在同一把排他锁内等待其他持锁者 |
+| 执 `index_probe_sites` / 查 `list_probe_sites` | 入口、方法范围、共享资源、源码引用 → `concurrency-structure.json` 和 `probe-catalog.jsonl`；查询只返回有界页及目录摘要 | 受信解析器标出合法语句边界、方向和允许动作；风险不等于可插桩，未解边单列 |
+| 拟 `plan_instrumentation` | 目录引用、变体、site_id、动作和理由 → 每变体一份 `instrumentation-plan.jsonl` 及覆盖缺口 | 由程序补齐文件、原始行列、锚点摘要、热度和模板。MARK 观察、MARK_CCT 观察并尝试扰动，JVM 采集另走 TracePlan |
+| 拟 `plan_schedule` | 参与者、合法屏障点、顺序、driver_seed、cct_seed、重复次数和预算 → SchedulePlan | 校验可达性、互斥区域、超时释放与配额；禁止在同一把排他锁内等待其他持锁者 |
+| 查 `list_scenarios` / 拟 `plan_experiment` | 假设、契约 ID、输入集、基线、变体选点引用、调度和采集配置 → `trial-matrix.jsonl` 和 TrialPlan | 汇总配对槽、次数和资源上限后冻结；模型不能改成功码、初态、断言、资源池或阈值 |
 | 交 `experiment` | 已批准的 plan_ref、试验槽 → JobTicket，完成后返回 Observation 摘要与结果引用 | 延用 JobStore；授权绑定快照、完整计划和最大资源；不接受任意 HTTP 地址或脚本 |
-| 执 `apply_patch` / `apply_instrumentation` | 受信模板 ID、目录及锚点 → 多文件实验覆盖层和 InstrumentationResult | apply_patch 仅内部原子应用生成的探针、采集启动配置或测试驱动。禁改业务逻辑、断言及原仓；目录全量校验失败则一处也不写 |
+| 执 `apply_patch` / `apply_instrumentation` | E07 按批准摘要重读目录、变体选点文件和快照 → 多文件实验覆盖层、InstrumentationResult 和 locmap | 只在副本按模板整批应用；失败无部分发布。禁改业务逻辑、断言及原仓；无插桩组明确跳过 |
 | 执 `run_command` / `verify_build` | 固定模板 ID、受检参数与输入摘要 → 命令回执、BuildResult | 仅 Docker 内预置编译、测试、启动和分析模板；无自由 Shell 或任意 argv；校验实际启动类、嵌套模块和探针变体 |
 | 执 `prepare_fixture` / `drive_concurrency` / `observe_state` | 租约、驱动、键和观察模板 → 初态、请求时间线、HTTP 码、主库/Redis/MQ 观测 | 独立 scope；按键观测，副本单列；未测、读失败、真实零值分开。所有退出路径走 E14 |
 | 查 `inspect_instrumentation` / `compare_trials` | 计划、构建、运行或两组试验引用 → 差异、跳过点、实际命中、可比性与反例 | 修改成功、构建包含、运行加载、实际命中分四步；不可比时列出变更维度 |
+
+文件交接和配对规则见[插桩前选点与多 seed 试验](p5-instrumentation.md)。从 `site_id` 可查选择理由、实际映射、命中次数、扰动及跳过原因；从 `slot_id` 可查计划与实际两种 seed、构建及配对收据。缺失值不得填成 0。
 
 ### JVM、RAPID 与证据
 

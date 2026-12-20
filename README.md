@@ -1,14 +1,20 @@
 # ConcurAgent
 
-ConcurAgent 是面向 **Java 并发缺陷发现与确认** 的本地 Agent。目标是定位风险、构造可控实验、核实并发证据，给出有范围、可复查的结论。长实验交由无模型权限的后台进程执行。
+ConcurAgent 面向需要接收多个研发组代码的测试团队。它把 Java 并发测试中的源码调查、隔离执行、轨迹分析和报告复核串起来，给出测试覆盖范围、冲突证据与未决项。长实验交给没有模型权限的后台进程。
 
-## P5 规划：确认缺陷后停止
+默认使用仓库自带的 Java 样例或合成夹具。业务源码只读；动态试验限获批的隔离副本，用合法测试输入经正常入口执行，并保持既有权限控制。详见[诊断用途与实验范围](docs/diagnostic-scope.md)。
 
-[开发顺序与验收](docs/p5.md) · [领域工具、记忆和 Trace](docs/p5-tools.md) · [插桩结果、RAPID 分析与确认规则](docs/p5-evidence.md)
+**第一次开发**：从 [S1a 文件级任务卡](docs/intake/s1-contracts.md) 和 [示例输入与预期摘要](docs/intake/s1-example.json) 开始。只解析本地测试材料和验证回执。下面的业务命令是其他场景的使用说明，不是完成 S1 的前置步骤。
 
-P5 计划新增独立的诊断目标，使用现有 Docker 后端。只允许受信的实验变换，业务源码不做修复。下方是 P0–P4 **现有版本**的运行说明，计数器和锁单仍含历史编辑对照；新目标与 JVM 分析工具尚未上线。
+## 当前开发与已验证范围
 
-## P4：拼团锁单
+**[模块送测与验收（S1–S5）](docs/module-intake.md)**：支持登记样例、检查并冻结计划、在覆盖不足时申请一次独立补测，以及比较人工、脚本和 Agent 的批次结果。可先按 [批次操作说明](docs/intake/s5-batch.md#本地操作) 离线预览。实际工具链与人效试点单独验收。
+
+本地功能分支已支持计数器、受限业务对照和独立线程样例。`--collect-jvm` 下的直接线程复核来自固定样例，不能归因到计数器或业务服务。锁单有等量实测，结算已接入但有效对照仍待验收。P3/P4 的编辑与参考逆操作只解释历史对照。
+
+[现有诊断命令](docs/diagnose.md) · [实测记录](docs/p5-acceptance.md) · [P5 能力基线](docs/p5.md) · [工具与 Trace](docs/p5-tools.md) · [业务插桩协议](docs/p5-instrumentation.md) · [证据规则](docs/p5-evidence.md)
+
+## 拼团锁单：受控业务诊断
 
 需要受信的 group-buy-market 多模块源码、离线编译镜像和专用实验室。先按 [P4 手册](docs/p4.md) 准备环境。下面使用离线决策；实际启动 Spring Boot、发 HTTP 请求并核对数据库。默认等待逐次批准，命令应在仓库根执行。
 
@@ -17,7 +23,7 @@ uv run --locked python scripts/lab.py check
 uv run --locked concuragent business --demo --case original --root $env:CONCURAGENT_BUSINESS_ROOT
 ```
 
-只验证同用户同订单重试。负对照在副本注入错误，离线修复是参考逆编辑。用 `concuragent report RUN_ID` 离线重算，不据此推断整个项目安全或存在 JVM 数据竞争。
+只验证同用户同订单重试。人工负对照仅用于核对诊断能力，和原版结果分开归档。用 `concuragent report RUN_ID` 离线复算。报告只覆盖该业务命题，不能据此判断 JVM 数据竞争。
 
 ## Java 计数器与共享中间件
 
@@ -25,10 +31,10 @@ uv run --locked concuragent business --demo --case original --root $env:CONCURAG
 
 ```powershell
 uv sync --locked
-uv run --locked concuragent counter --demo --backend local --root examples/counter --allow-edit --allow-test
+uv run --locked concuragent counter --demo --backend local --root examples/counter
 ```
 
-用 `concuragent report RUN_ID` 查看前后对照。参阅 [P3 运行与实测](docs/p3.md)、[共享集群与项目配置](docs/lab.md)。无中间件的样例无需启动实验室。
+按[诊断手册](docs/diagnose.md)核对并批准样例动作，再用 `concuragent report RUN_ID` 查看证据。无中间件的样例无需启动实验室。[P3 历史实测](docs/p3.md)与[共享集群手册](docs/lab.md)分别记录旧对照和专用依赖环境。
 
 ## 先试终端界面（无需密钥）
 
