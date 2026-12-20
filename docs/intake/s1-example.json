@@ -1,0 +1,48 @@
+{
+  "module": {
+    "schema_version": 1,
+    "module_id": "jvm-demo",
+    "source": "ThreadCase.java",
+    "source_sha": "eef9dde88e638cf6ef8f9b542b757ba6799001cae9e95d58bc039e150e04474c",
+    "snapshot": "1d5b62a48151581b8d18c486b56d1ae2fed1ea4aa0403f8f32b0ad8250f45b34",
+    "main_class": "sample.ThreadCase",
+    "entries": [
+      {
+        "entry_id": "t01",
+        "case_key": "plain"
+      },
+      {
+        "entry_id": "t02",
+        "case_key": "monitor"
+      }
+    ],
+    "profile": "direct-java17-v1",
+    "max_events": 4096
+  },
+  "proposal": {
+    "schema_version": 1,
+    "entry_id": "t01",
+    "field": "value:I",
+    "citations": [
+      {
+        "start": 8,
+        "end": 11
+      },
+      {
+        "start": 47,
+        "end": 50
+      }
+    ],
+    "reason": "两个任务引用同一个实例的更新方法。"
+  },
+  "scope": {
+    "schema_version": 1,
+    "run_id": "00000000000000000000000000000001",
+    "snapshot": "1d5b62a48151581b8d18c486b56d1ae2fed1ea4aa0403f8f32b0ad8250f45b34",
+    "toolchain_ref": "211d8f92345b6dd5f0624da340fe43190c3e84f53772543e2bd7dae933fd3a67"
+  },
+  "expected": {
+    "module_ref": "2d349a7030611f3fbce88ad61b6ed593c15915f6799388ebbf08468813faf444",
+    "plan_ref": "c600f6eb586a7cdd823b39ee56fe2995e036bb5941b3e5bd2483235fd62ca01a"
+  }
+}
