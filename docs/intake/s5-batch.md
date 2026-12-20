@@ -89,4 +89,4 @@ uv run --offline --locked python evals/intake.py --state-dir $batchState --jsonl
 uv run --offline --locked pytest -q -m 'not docker and not live and not jvm' --cov --cov-fail-under=90.01
 ```
 
-离线验证使用合成数据、固定响应和执行替身。真实 Java 17 采集与 RAPID HB、模型选例质量和人工耗时待试点确认。
+离线验证使用合成数据、固定响应和执行替身。[真实三组质量对照](live-acceptance-2026-12-20.md)各完成 4/4 项。按本轮验收口径保留人工耗时和提效比例为空。

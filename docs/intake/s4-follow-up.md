@@ -35,4 +35,4 @@ uv run --offline --locked pytest -q tests/unit/test_intake_decision.py tests/int
 
 S4 已接入 [批次命令](s5-batch.md#本地操作)。首轮结果必须经单 Run 报告回读，且已消费原作业收据；同一次构建的完整观测显示 `target_not_covered` 时，程序才检查未用入口、剩余 Token、剩余轮次和共同期限。第二轮有独立的 Run、冻结计划和票据。恢复、启动及 Worker 领取时重核首轮原件与引用；汇总也重新校验链路。原件缺失时保留已发生的第二轮记录，并将送测项标为待对账，不计有效完成。分析引擎清理失败同样待对账，即便观测本身已覆盖目标。人工计划可预先写在清单的 `followup`，也可在报告列出缺口后，通过 `advance <批次> --followup-item <送测项> --followup-proposal <提案 JSON>` 送入。固定脚本选择下一个未用入口；Agent 看到首轮缺口和剩余入口，再自行提出引用。
 
-如果模型调用状态未知，保留账本占用和请求 ID。只有取得供应方用量凭据后才运行 `concuragent reconcile <request-id> <实际-token> --state-dir <状态目录>`；账务对清本身不产生测试证据，也不会重发请求。JVM 轨迹截断、工具缺失和回收未确认仍保留在报告。离线测试用计数替身覆盖了两轮观察、冲突计划、恢复到同一个 Run、过期或旧票据、取消、拒绝及断线对账；实际工具链仍按 [诊断范围](../diagnostic-scope.md) 单独验收。
+如果模型调用状态未知，保留账本占用和请求 ID。只有取得供应方用量凭据后才运行 `concuragent reconcile <request-id> <实际-token> --state-dir <状态目录>`；账务对清本身不产生测试证据，也不会重发请求。JVM 轨迹截断、工具缺失和回收未确认仍保留在报告。离线测试用计数替身覆盖了两轮观察、冲突计划、恢复到同一个 Run、过期或旧票据、取消、拒绝及断线对账；真实工具链上，ScoreBook 的首接和重复项已分别完成一次覆盖反馈补测（`e1` → `e2`），见 [实测记录](live-acceptance-2026-12-20.md)。
