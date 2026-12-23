@@ -50,6 +50,15 @@ uv run --locked concuragent tui
 
 输入一个问题，按 F6 查看原文。演示只用固定响应；[P2 手册](docs/p2.md)包含真实模型配置、费用、修复、审批、回查和 P3 交接。
 
+工作台支持从本机目录开始检查项目。启动 Core 时可同时指定登记样例仓：
+
+```powershell
+uv run --locked concuragent serve --demo --root examples/mini --intake-root .
+uv run --locked concuragent tui
+```
+
+在界面输入绝对路径或按 F3「打开本地项目」，确认后只做本机只读工程检查；不会把路径当成演示问答，也不会自动启动测试。项目页会列出构建文件、Java / Spring Boot 声明、Maven 模块、测试资料、历史资料和当前不支持执行的原因。登记样例通过「登记样例」进入预览、审批、推进和证据回看流程；演示问答、外部项目检查和登记样例送测分别显示。
+
 ## 开发环境
 
 使用 uv 管理 Python 3.12.15 和项目独立的虚拟环境。克隆后在仓库根目录运行：

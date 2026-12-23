@@ -6,6 +6,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from concuragent.app.control import approve, cancel, sessions
+from concuragent.app.intake_rpc import IntakeRPC
+from concuragent.app.intake_service import Planner
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.run import RunError
 from concuragent.model.responses import Responses
@@ -29,6 +31,10 @@ class Core:
         tokens: int,
         turns: int,
         provider: Responses | None = None,
+        *,
+        intake_root: Path | None = None,
+        intake_execute: bool = False,
+        intake_model: bool = False,
     ) -> None:
         self.home = home
         self.root = root.resolve()
@@ -42,6 +48,20 @@ class Core:
         self.errors: dict[str, str] = {}
         self.lock = asyncio.Lock()
         self.ready = asyncio.Event()
+        if intake_model and (not intake_execute or url == "https://offline.invalid"):
+            raise RunError("intake_requires_explicit_model")
+        self.intake = (
+            IntakeRPC(
+                home,
+                intake_root,
+                execution=intake_execute,
+                model=Planner(model, url, False) if intake_model else None,
+                tokens=tokens,
+                turns=turns,
+            )
+            if intake_root is not None
+            else None
+        )
 
     async def _drive(self, key: str) -> None:
         def delta(text: str) -> None:
@@ -63,24 +83,38 @@ class Core:
     async def _scope(self, key: str) -> None:
         async with database(self.home) as db:
             async with db.execute(
-                """SELECT root,plan FROM runs JOIN agent_runs ON runs.id=agent_runs.run_id
+                """SELECT root,plan,client_key FROM runs JOIN agent_runs ON runs.id=agent_runs.run_id
                                 WHERE runs.id=?""",
                 (key,),
             ) as cursor:
                 row = await cursor.fetchone()
         if not row or row["root"] != str(self.root):
             raise RunError("unknown_run")
+        if row["client_key"].startswith("intake/"):
+            raise RunError("use_intake_batch")
         plan = json.loads(row["plan"])
         if plan["model"] != self.model or plan["endpoint"] != self.url.rstrip("/"):
             raise RunError("profile_mismatch")
 
     async def dispatch(self, method: str, p: Data) -> Data:
+        if method.startswith("intake."):
+            if self.intake is None:
+                raise RunError("registered_samples_not_configured")
+            return await self.intake.dispatch(method.removeprefix("intake."), p)
         if method == "core.info":
             return {
                 "project": self.root.name,
+                "chat_root": str(self.root),
+                "mode": "demo" if self.url == "https://offline.invalid" else "responses",
                 "model": self.model,
                 "tokens": self.tokens,
                 "turns": self.turns,
+                "capabilities": {
+                    "local_inventory": True,
+                    "registered_preview": self.intake is not None,
+                    "registered_execution": bool(self.intake and self.intake.execution),
+                },
+                **(self.intake.info() if self.intake else {"registered_modules": []}),
             }
         if method == "session.open":
             return {"session": uuid4().hex}
@@ -175,3 +209,5 @@ class Core:
                 self.ready.set()
                 await stop.wait()
             await asyncio.gather(*list(self.pending.values()))
+            if self.intake:
+                await asyncio.gather(*list(self.intake.pending.values()))

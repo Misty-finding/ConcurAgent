@@ -52,6 +52,7 @@ async def query(
             demo = plan["endpoint"] == "https://offline.invalid"
             data.update(
                 mode="demo" if demo else "responses",
+                goal=plan["goal"],
                 session=agent["session_id"],
                 budget=pool,
                 real_requests=0 if demo else pool["dispatched"],

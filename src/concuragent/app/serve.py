@@ -19,6 +19,9 @@ def register_service(commands: argparse._SubParsersAction[argparse.ArgumentParse
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--state-dir", type=Path)
     p.add_argument("--demo", action="store_true")
+    p.add_argument("--intake-root", type=Path, help="受信登记样例所在的 ConcurAgent 仓库")
+    p.add_argument("--intake-execute", action="store_true", help="开放登记样例实跑，逐轮审批")
+    p.add_argument("--intake-model", action="store_true", help="允许登记样例使用已配置的真实模型")
     p.add_argument("--profile", type=Path)
     p.add_argument("--model")
     p.add_argument("--tokens", type=int)
@@ -36,13 +39,29 @@ def serve(args: argparse.Namespace) -> int:
         ConcurApp(home, args.run_id).run()
         return 0
     try:
+        if (args.intake_execute or args.intake_model) and not args.intake_root:
+            raise RunError("需要指定 --intake-root")
+        opts = dict(
+            intake_root=args.intake_root,
+            intake_execute=args.intake_execute,
+            intake_model=args.intake_model,
+        )
         if args.demo:
-            core = Core(home, args.root, "demo", "https://offline.invalid", 40000, 8, offline())
+            core = Core(
+                home,
+                args.root,
+                "demo",
+                "https://offline.invalid",
+                40000,
+                8,
+                offline(),
+                **opts,
+            )
         else:
             url, model = profile(args.profile)
             if not (args.tokens and args.turns and (args.model or model)):
                 raise RunError("需要指定模型、--tokens 和 --turns")
-            core = Core(home, args.root, args.model or model, url, args.tokens, args.turns)
+            core = Core(home, args.root, args.model or model, url, args.tokens, args.turns, **opts)
         print(f"ConcurAgent Core · {core.root.name} · {core.model} · Ctrl+C 退出", flush=True)
         asyncio.run(core.serve(asyncio.Event()))
     except KeyboardInterrupt:

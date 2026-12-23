@@ -6,10 +6,13 @@ from uuid import uuid4
 
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Footer, Input, RichLog, Static
+from textual.widgets import Button, Footer, Input, RichLog, Static
 
 from concuragent.contracts.run import RunError
 from concuragent.transport.rpc import Client
+
+from .input_intent import parse_intent
+from .project_screen import ProjectConfirm, ProjectScreen
 
 
 class ConcurApp(App[None]):
@@ -17,6 +20,8 @@ class ConcurApp(App[None]):
     CSS = """
     Screen { background: #101924; color: #e9edf2; }
     #project { height: 3; padding: 1 2; background: #182c3b; color: #80e4d1; }
+    .workbench-nav { height: 3; }
+    .workbench-nav Button { margin: 0 1; }
     #content { height: 1fr; }
     #left { width: 2fr; }
     #activity { width: 1fr; border-left: solid #324659; }
@@ -29,6 +34,7 @@ class ConcurApp(App[None]):
     BINDINGS = [
         ("ctrl+q", "quit", "退出"),
         ("f2", "sessions", "会话"),
+        ("f3", "project", "打开项目"),
         ("f6", "evidence", "证据"),
         ("ctrl+x", "cancel", "取消任务"),
     ]
@@ -42,9 +48,15 @@ class ConcurApp(App[None]):
         self.ticket = ""
         self.last = ""
         self.in_poll = False
+        self.view_generation = 0
+        self.info: dict[str, object] = {}
 
     def compose(self) -> ComposeResult:
         yield Static("ConcurAgent  /  连接本地 Core…", id="project", markup=False)
+        with Horizontal(classes="workbench-nav"):
+            yield Button("打开本地项目", id="nav-project")
+            yield Button("登记样例", id="nav-intake")
+            yield Button("演示问答 / 会话", id="nav-chat")
         with Horizontal(id="content"):
             with Vertical(id="left"):
                 yield RichLog(id="messages", wrap=True, markup=False, max_lines=500)
@@ -69,27 +81,32 @@ class ConcurApp(App[None]):
 
     async def refresh_core(self) -> None:
         # 退出时 Textual 会先卸载屏幕，再停计时器。晚到的回调不能访问已卸载组件。
-        if self.in_poll or not self.is_running:
+        if self.in_poll or not self._chat_visible():
             return
         self.in_poll = True
         title = self.query_one("#project", Static)
+        generation = self.view_generation
         try:
             info = await self.client.call("core.info")
-            if not self.is_running:
+            if not self._chat_visible() or generation != self.view_generation:
                 return
+            self.info = info
             title.update(
-                f"ConcurAgent   /   {info['project']}   ·   {info['model']}   ·   {self.key or '新会话'}"
+                f"ConcurAgent / {'演示问答' if info.get('mode') == 'demo' else '会话问答'}"
+                f" · {info.get('chat_root', info['project'])} · {info['model']} · {self.key or '新会话'}"
             )
             if self.key and self.last not in {"completed", "cancelled", "failed", "partial"}:
                 await self.poll_run(self.key)
         except (RunError, OSError, ValueError) as exc:
-            title.update(f"Core 暂不可用，正在重连 · {exc}")
+            if self._chat_visible():
+                title.update(f"Core 暂不可用，正在重连 · {exc}")
         finally:
             self.in_poll = False
 
     async def poll_run(self, key: str) -> None:
+        generation = self.view_generation
         data = await self.client.call("events.subscribe", run_id=key, after_seq=self.seq)
-        if not self.is_running or key != self.key:
+        if not self._chat_visible() or key != self.key or generation != self.view_generation:
             return
         self.session = data["session"]
         for event in data["events"]:
@@ -99,8 +116,14 @@ class ConcurApp(App[None]):
             self.seq = event["seq"]
         budget = data["budget"]
         stage = data["jobs"][-1]["stage"] if data.get("waiting") == "job" else None
+        demo_chat = self.info.get("mode") == "demo" and data.get("goal", "inspect") == "inspect"
+        status = (
+            "演示结束 · 未做并发诊断"
+            if demo_chat and data["status"] == "completed"
+            else (f"运行状态：{data['status']} · {stage or data['next']}")
+        )
         self.query_one("#budget", Static).update(
-            f"{data['status']} · {stage or data['next']}\n用量 {budget['used']} / {budget['token_limit']}\n"
+            f"{status}\n用量 {budget['used']} / {budget['token_limit']}\n"
             f"在途 {budget['held']}   未知 {budget['unknown']}"
         )
         self.query_one("#delta", Static).update(data["worker_error"] or data["delta"])
@@ -124,15 +147,58 @@ class ConcurApp(App[None]):
                     self.say(data["answer"])
                 if data["error"]:
                     self.say(f"{self.last}: {data['error']}")
-                self.say("验证: " + data["verification"] + "  " + data["review"])
+                if demo_chat and self.last == "completed":
+                    self.say("演示结束，未做并发诊断。")
+                else:
+                    self.say("验证: " + data["verification"] + "  " + data["review"])
 
     def select_run(self, key: str) -> None:
+        self.view_generation += 1
         self.key = key
         self.seq = 0
         self.last = self.ticket = ""
         self.query_one("#trace", RichLog).clear()
+        self.query_one("#delta", Static).update("")
+        self.query_one("#budget", Static).update("等待任务")
+
+    def _chat_visible(self) -> bool:
+        return self.is_running and self.screen is self.screen_stack[0]
+
+    def _detach_chat(self) -> None:
+        if self._chat_visible():
+            self.select_run(self.key)
+
+    def _pick_project(self, path: str = "", ambiguous: bool = False) -> None:
+        self._detach_chat()
+        self.push_screen(ProjectConfirm(path, ambiguous), self._project_selected)
+
+    def _project_selected(self, path: str | None) -> None:
+        if path:
+            self.push_screen(ProjectScreen(path, self.action_intake))
+
+    def action_project(self) -> None:
+        if self._chat_visible():
+            self._pick_project()
+
+    def action_intake(self) -> None:
+        from .intake_screen import IntakeScreen
+
+        self._detach_chat()
+        self.push_screen(IntakeScreen(self.client))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if not self._chat_visible():
+            return
+        if event.button.id == "nav-project":
+            self.action_project()
+        elif event.button.id == "nav-intake":
+            self.action_intake()
+        elif event.button.id == "nav-chat":
+            self.query_one("#command", Input).focus()
 
     async def on_input_submitted(self, event: Input.Submitted) -> None:
+        if not self._chat_visible() or event.input.id != "command":
+            return
         text = event.value.strip()
         event.input.clear()
         if not text:
@@ -143,6 +209,15 @@ class ConcurApp(App[None]):
             self.say(f"未执行：{exc}")
 
     async def submit(self, text: str) -> None:
+        if not self._chat_visible():
+            return
+        intent = parse_intent(text)
+        if intent.kind in {"project", "ambiguous"}:
+            self._pick_project(intent.value, intent.kind == "ambiguous")
+            return
+        if intent.value == "/intake":
+            self.action_intake()
+            return
         command, _, arg = text.partition(" ")
         call = self.client.call
         if command == "/new":
@@ -218,10 +293,11 @@ class ConcurApp(App[None]):
         await self.refresh_core()
 
     async def _shortcut(self, text: str) -> None:
-        try:
-            await self.submit(text)
-        except (RunError, OSError, ValueError) as exc:
-            self.say(str(exc))
+        if self._chat_visible():
+            try:
+                await self.submit(text)
+            except (RunError, OSError, ValueError) as exc:
+                self.say(str(exc))
 
     async def action_sessions(self) -> None:
         await self._shortcut("/sessions")
