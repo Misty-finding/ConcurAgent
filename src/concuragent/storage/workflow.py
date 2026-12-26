@@ -1,8 +1,9 @@
 """Persistence contracts for migration 012, independent of the legacy Journal."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ import aiosqlite
 
 from concuragent.contracts.run import RunError
 from concuragent.storage.db import transaction
+from concuragent.storage.recovery import RunLease, utc_now, verify_owner_epoch
 
 type TaskStatus = Literal["pending", "running", "done", "failed", "cancelled"]
 type AttemptOutcome = Literal["done", "failed", "cancelled", "unknown"]
@@ -26,6 +28,16 @@ _TASK_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     "failed": frozenset({"running"}),
     "done": frozenset(),
     "cancelled": frozenset(),
+}
+
+
+_OPERATION_TRANSITIONS: dict[OperationState, frozenset[OperationState]] = {
+    "pending": frozenset({"running", "done", "failed", "unknown", "cleanup_pending"}),
+    "running": frozenset({"done", "failed", "unknown", "cleanup_pending"}),
+    "cleanup_pending": frozenset({"done", "failed", "unknown"}),
+    "unknown": frozenset({"cleanup_pending", "done", "failed"}),
+    "done": frozenset(),
+    "failed": frozenset(),
 }
 
 
@@ -86,6 +98,19 @@ class WorkflowStore:
     """Use a connection from database(); concurrent writers need separate connections."""
 
     db: aiosqlite.Connection
+    lease: RunLease | None = None
+    clock: Callable[[], datetime] = utc_now
+
+    async def _check_owner(self, run_id: str) -> None:
+        """Check ownership inside the same transaction as the write."""
+        lease = self.lease
+        if lease is None:
+            if await self._one("SELECT 1 FROM run_leases WHERE run_id=?", (run_id,)) is None:
+                return
+            raise RunError("stale_owner_epoch")
+        if run_id != lease.run_id:
+            raise RunError("stale_owner_epoch")
+        await verify_owner_epoch(self, run_id, lease.owner_id, lease.owner_epoch, now=self.clock())
 
     async def _one(self, sql: str, params: _Params) -> aiosqlite.Row | None:
         async with self.db.execute(sql, params) as cursor:
@@ -106,6 +131,7 @@ class WorkflowStore:
         checkpoint_ref: str | None = None,
     ) -> Task:
         async with transaction(self.db):
+            await self._check_owner(run_id)
             row = await self._write_one(
                 """INSERT INTO run_tasks(run_id,task_id,kind,unit_path,stage,checkpoint_ref)
                 VALUES(?,?,?,?,?,?) RETURNING *""",
@@ -129,6 +155,7 @@ class WorkflowStore:
         self, run_id: str, task_id: str, status: TaskStatus, *, checkpoint_ref: str | None = None
     ) -> Task:
         async with transaction(self.db):
+            await self._check_owner(run_id)
             task = await self.get_task(run_id, task_id)
             if task is None:
                 raise RunError("unknown_task")
@@ -150,6 +177,7 @@ class WorkflowStore:
         attempt_id: str | None = None,
     ) -> TaskAttempt:
         async with transaction(self.db):
+            await self._check_owner(run_id)
             row = await self._write_one(
                 """INSERT INTO task_attempts(attempt_id,run_id,task_id,attempt_no)
                 SELECT ?,?,?,coalesce(?,max(attempt_no)+1,1)
@@ -174,6 +202,12 @@ class WorkflowStore:
         error_code: str | None = None,
     ) -> TaskAttempt:
         async with transaction(self.db):
+            attempt = await self._one(
+                "SELECT run_id FROM task_attempts WHERE attempt_id=?", (attempt_id,)
+            )
+            if attempt is None:
+                raise RunError("attempt_not_running")
+            await self._check_owner(attempt["run_id"])
             row = await self._one(
                 """UPDATE task_attempts SET status=?, artifact_ref=?, error_code=?,
                 finished_at=CURRENT_TIMESTAMP WHERE attempt_id=? AND status='running' RETURNING *""",
@@ -195,6 +229,7 @@ class WorkflowStore:
         """Return the original receipt on replay, including its current state."""
         key = (run_id, task_id or "", kind, input_hash)
         async with transaction(self.db):
+            await self._check_owner(run_id)
             row = await self._one(
                 """SELECT * FROM operation_receipts
                 WHERE run_id=? AND task_id=? AND kind=? AND input_hash=?""",
@@ -212,16 +247,26 @@ class WorkflowStore:
     async def update_operation(
         self, op_id: str, state: OperationState, *, result_ref: str | None = None
     ) -> OperationReceipt:
+        """Advance a receipt; updating unknown is an explicit reconciliation decision."""
         async with transaction(self.db):
-            row = await self._one(
-                """UPDATE operation_receipts SET state=?, result_ref=coalesce(?,result_ref),
-                finished_at=CASE WHEN ? IN ('done','failed')
-                                 THEN coalesce(finished_at,CURRENT_TIMESTAMP) ELSE NULL END
-                WHERE op_id=? RETURNING *""",
-                (state, result_ref, state, op_id),
-            )
-            if row is None:
+            current = await self.get_operation(op_id)
+            if current is None:
                 raise RunError("unknown_operation")
+            await self._check_owner(current.run_id)
+            return await self._update_operation(current, state, result_ref)
+
+    async def _update_operation(
+        self, current: OperationReceipt, state: OperationState, result_ref: str | None = None
+    ) -> OperationReceipt:
+        if state != current.state and state not in _OPERATION_TRANSITIONS[current.state]:
+            raise RunError("invalid_operation_transition")
+        row = await self._write_one(
+            """UPDATE operation_receipts SET state=?, result_ref=coalesce(?,result_ref),
+            finished_at=CASE WHEN ? IN ('done','failed')
+                             THEN coalesce(finished_at,CURRENT_TIMESTAMP) ELSE NULL END
+            WHERE op_id=? RETURNING *""",
+            (state, result_ref, state, current.op_id),
+        )
         return OperationReceipt(**dict(row))
 
     async def get_operation(self, op_id: str) -> OperationReceipt | None:
@@ -254,14 +299,29 @@ class WorkflowStore:
         refs: str | Mapping[str, object] = "{}",
         elapsed_ms: int = 0,
     ) -> WorkflowEvent:
-        refs_text = refs if isinstance(refs, str) else json.dumps(dict(refs), allow_nan=False)
         async with transaction(self.db):
-            row = await self._write_one(
-                """INSERT INTO workflow_events(run_id,seq,stage,task_id,type,status,refs,elapsed_ms)
-                SELECT ?,coalesce(max(seq),0)+1,?,?,?,?,?,?
-                FROM workflow_events WHERE run_id=? RETURNING *""",
-                (run_id, stage, task_id or "", event_type, status, refs_text, elapsed_ms, run_id),
+            await self._check_owner(run_id)
+            return await self._append_event(
+                run_id, stage, task_id, event_type, status, refs, elapsed_ms
             )
+
+    async def _append_event(
+        self,
+        run_id: str,
+        stage: str,
+        task_id: str | None,
+        event_type: str,
+        status: str,
+        refs: str | Mapping[str, object],
+        elapsed_ms: int = 0,
+    ) -> WorkflowEvent:
+        refs_text = refs if isinstance(refs, str) else json.dumps(dict(refs), allow_nan=False)
+        row = await self._write_one(
+            """INSERT INTO workflow_events(run_id,seq,stage,task_id,type,status,refs,elapsed_ms)
+            SELECT ?,coalesce(max(seq),0)+1,?,?,?,?,?,?
+            FROM workflow_events WHERE run_id=? RETURNING *""",
+            (run_id, stage, task_id or "", event_type, status, refs_text, elapsed_ms, run_id),
+        )
         return WorkflowEvent(**dict(row))
 
     async def list_events(self, run_id: str, *, after_seq: int = 0) -> list[WorkflowEvent]:
@@ -285,6 +345,7 @@ class WorkflowStore:
         if type(version) is not int or version < 1:
             raise RunError("invalid_schema_version")
         async with transaction(self.db):
+            await self._check_owner(run_id)
             row = await self._one(
                 """INSERT INTO workflow_schema_meta(run_id,schema_version)
                 SELECT id,? FROM runs WHERE id=?

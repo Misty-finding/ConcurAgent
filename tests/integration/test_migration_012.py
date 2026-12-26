@@ -16,7 +16,7 @@ from concuragent.storage.workflow import WorkflowStore
 async def test_empty_database_migrates_through_012(tmp_path: Path) -> None:
     async with database(tmp_path) as db:
         records = await db.execute_fetchall("SELECT name FROM migrations ORDER BY name")
-        assert len(records) == 12 and records[-1]["name"] == "012_workflow.sql"
+        assert len(records) == 13 and records[-1]["name"] == "013_recovery.sql"
         tables = await db.execute_fetchall("SELECT name FROM sqlite_schema WHERE type='table'")
         assert {
             "workflow_schema_meta",
@@ -118,6 +118,7 @@ async def test_upgrade_011_preserves_rows_trace_and_report(
         applied = await db.execute_fetchall("SELECT name,sha256 FROM migrations ORDER BY name")
         applied_sha = {row["name"]: row["sha256"] for row in applied}
         assert applied_sha.pop("012_workflow.sql")
+        assert applied_sha.pop("013_recovery.sql")
         assert applied_sha == expected_sha
         journal = Journal(db, run_id)
         assert dict(await journal.load()) == old_run
