@@ -23,3 +23,5 @@ runs/
 *.db-shm
 .idea/
 .vscode/
+web/node_modules/
+web/dist/
