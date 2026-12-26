@@ -1,12 +1,16 @@
 """FastAPI application and Uvicorn configuration for the Core's event loop."""
 
+from asyncio import Lock
 from pathlib import Path
 from time import monotonic
+from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from uvicorn import Config
+
+from concuragent.workflow.recovery import Cleanup, Inspector
 
 from .auth import (
     SESSION_COOKIE,
@@ -16,6 +20,7 @@ from .auth import (
     SessionManager,
     write_bff_info,
 )
+from .routes_control import router as control_router
 from .routes_read import router
 
 _BOOTSTRAP_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -27,6 +32,9 @@ def create_bff_app(
     *,
     artifacts_dir: Path | None = None,
     clock: Clock = monotonic,
+    enable_control: bool = False,
+    cleanup: Cleanup | None = None,
+    inspect_side_effect: Inspector | None = None,
 ) -> FastAPI:
     """Create a fresh local session boundary and publish metadata for the launcher."""
     root = home.resolve()
@@ -38,8 +46,14 @@ def create_bff_app(
     app.state.artifacts_dir = (artifacts_dir or root / "artifacts").resolve()
     app.state.config = config
     app.state.sessions = sessions
+    app.state.enable_control = enable_control
     app.add_middleware(SecurityMiddleware, config=config, sessions=sessions)
     app.include_router(router)
+    if enable_control:
+        app.state.cleanup = cleanup
+        app.state.inspect_side_effect = inspect_side_effect
+        app.state.recovery_locks = WeakValueDictionary[str, Lock]()
+        app.include_router(control_router)
 
     @app.get("/__bootstrap", include_in_schema=False)
     async def bootstrap(request: Request) -> Response:

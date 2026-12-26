@@ -41,7 +41,7 @@ class InspectRequest(BaseModel):
 class SessionInfo(BaseModel):
     authenticated: Literal[True] = True
     csrf_token: str
-    mode: Literal["read_only"] = "read_only"
+    mode: Literal["read_only", "control"] = "read_only"
     dev_origin: str | None
 
 
@@ -97,7 +97,11 @@ async def session_info(
 ) -> SessionInfo:
     config: BffConfig = request.app.state.config
     response.headers["Cache-Control"] = "no-store"
-    return SessionInfo(csrf_token=csrf, dev_origin=config.dev_origin)
+    return SessionInfo(
+        csrf_token=csrf,
+        dev_origin=config.dev_origin,
+        mode="control" if request.app.state.enable_control else "read_only",
+    )
 
 
 @router.post("/projects/inspect")
@@ -177,13 +181,14 @@ async def _read_artifact(folder: Path, ref: str, *, failure: str) -> str:
 
 
 async def _artifact_linked(store: WorkflowStore, folder: Path, run_id: str, ref: str) -> bool:
+    # Control events can contain browser-supplied hashes and do not prove artifact ownership.
     direct = await store.db.execute_fetchall(
         """SELECT 1 FROM artifacts WHERE run_id=:id AND digest=:ref
         UNION ALL SELECT 1 FROM run_tasks WHERE run_id=:id AND checkpoint_ref=:ref
         UNION ALL SELECT 1 FROM task_attempts WHERE run_id=:id AND artifact_ref=:ref
         UNION ALL SELECT 1 FROM operation_receipts WHERE run_id=:id AND result_ref=:ref
         UNION ALL SELECT 1 FROM workflow_events, json_tree(workflow_events.refs)
-        WHERE run_id=:id AND json_tree.atom=:ref LIMIT 1""",
+        WHERE run_id=:id AND stage<>'control' AND json_tree.atom=:ref LIMIT 1""",
         {"id": run_id, "ref": ref},
     )
     if direct:
