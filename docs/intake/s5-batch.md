@@ -90,3 +90,7 @@ uv run --offline --locked pytest -q -m 'not docker and not live and not jvm' --c
 ```
 
 离线验证使用合成数据、固定响应和执行替身。[真实三组质量对照](live-acceptance-2026-12-20.md)各完成 4/4 项。按本轮验收口径保留人工耗时和提效比例为空。
+
+## 发布候选记录（2026-12-24）
+
+`feat/p5-diagnosis @ 1e477c49e767a6fa89b638ca36ff4f27385e5c74` 已在同一工作树完成离线发布门禁：`484 passed, 12 deselected`，分支覆盖率 `90.47%`，退出码 `0`。Ruff、mypy、Black、行数检查和 `git diff --check` 均通过；行数预警 427/480 未越过 500 行门槛。定向 UI 复验为 `8 passed`。完整边界、CI 可读性、脱敏 Pilot/Core 记录和待真实验收事项见 [`发布候选验收记录`](release-candidate-2026-12-24.md)。

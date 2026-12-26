@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "candidate_sha": "1e477c49e767a6fa89b638ca36ff4f27385e5c74",
+  "acceptance_source_commit": "b530bea",
+  "generated_from": ".concuragent/intake-live-20261220-e077b1f7",
+  "mode": "current-code-readback-of-real-archive",
+  "fresh_execution": false,
+  "replay_command": "uv run --offline --locked concuragent intake-batch report s5-agent --state-dir C:\\Users\\mateng\\AppData\\Local\\Temp\\concur-u3-replay-w7g77y0c\\state --json",
+  "replay_exit_code": 0,
+  "counts_before": {
+    "runs": 20,
+    "jobs": 20,
+    "model_calls": 40
+  },
+  "counts_after": {
+    "runs": 20,
+    "jobs": 20,
+    "model_calls": 40
+  },
+  "no_new_runs_or_jobs": true,
+  "batch_id": "s5-agent",
+  "group": "agent",
+  "effective": 4,
+  "total": 4,
+  "counts": {
+    "effective": 4
+  },
+  "model_names": [
+    "gpt-6.2-sol",
+    "intake-manual",
+    "intake-script"
+  ],
+  "archived_model": "gpt-6.2-sol",
+  "real_requests": 8,
+  "tokens_used_from_rounds": 9826,
+  "selection_evidence": [
+    {
+      "item": "jvm-demo-first",
+      "run_id": "cf6efa55b34a48e0ac7f27ee530354d2",
+      "chosen": "t01",
+      "tools": [
+        "read",
+        "experiment"
+      ],
+      "evidence": "8fb4278423edbfea0af7c8bc4f0cbf2aa2cec7d357cea30d5f1cf4a0c407e620",
+      "model_ms": 9998
+    },
+    {
+      "item": "scorebook-first",
+      "run_id": "796f710b85564d579afb9599933094ca",
+      "chosen": "e2",
+      "tools": [
+        "read",
+        "experiment"
+      ],
+      "evidence": "66e3dc12ecdf9ae77668d7ba8e95b88085cbbecf71f817d5757f1b21935a4726",
+      "model_ms": 8218
+    },
+    {
+      "item": "jvm-demo-repeat",
+      "run_id": "5af246dba0d149c3940a8369fee84a59",
+      "chosen": "t01",
+      "tools": [
+        "read",
+        "experiment"
+      ],
+      "evidence": "1b1c73a0add4493bb857b28b3f19cd9b918ef9210985e57481a1795b83ecce69",
+      "model_ms": 16733
+    },
+    {
+      "item": "scorebook-repeat",
+      "run_id": "32b8615d045d4853962079aa173bd779",
+      "chosen": "e2",
+      "tools": [
+        "read",
+        "experiment"
+      ],
+      "evidence": "10b372e28f77d4e27cb225960e0e844abad6e355b5aed6e2633c6db6a78c0179",
+      "model_ms": 9935
+    }
+  ],
+  "toolchain": {
+    "schema_version": 1,
+    "image": "sha256:f0c2c9500d5173d175034e83aedeb27dd1412911365a7297541071c4f433f8d2",
+    "agent": "1fcfc5b70fe1bcdd9111c1eb8011b824547b276b7064e8b42a85f756c07b9a56",
+    "engine": "ecff019953f52d0e4afd24129c7d83e5f772cbcd70b15debce41d0aaf187cf04"
+  },
+  "items": [
+    {
+      "item_id": "jvm-demo-first",
+      "module": "jvm-demo",
+      "phase": "first",
+      "state": "effective",
+      "effective": true,
+      "entries": [
+        "t01",
+        "t02"
+      ],
+      "rounds": [
+        {
+          "round": 1,
+          "status": "completed",
+          "entry": "t01",
+          "coverage": "covered",
+          "verdict": "confirmed",
+          "cleanup": true,
+          "result_ref": true,
+          "real_requests": 2,
+          "tokens_used": 2486
+        }
+      ]
+    },
+    {
+      "item_id": "scorebook-first",
+      "module": "scorebook",
+      "phase": "first",
+      "state": "effective",
+      "effective": true,
+      "entries": [
+        "e1",
+        "e2",
+        "e3",
+        "e4"
+      ],
+      "rounds": [
+        {
+          "round": 1,
+          "status": "completed",
+          "entry": "e2",
+          "coverage": "covered",
+          "verdict": "confirmed",
+          "cleanup": true,
+          "result_ref": true,
+          "real_requests": 2,
+          "tokens_used": 2398
+        }
+      ]
+    },
+    {
+      "item_id": "jvm-demo-repeat",
+      "module": "jvm-demo",
+      "phase": "repeat",
+      "state": "effective",
+      "effective": true,
+      "entries": [
+        "t01",
+        "t02"
+      ],
+      "rounds": [
+        {
+          "round": 1,
+          "status": "completed",
+          "entry": "t01",
+          "coverage": "covered",
+          "verdict": "confirmed",
+          "cleanup": true,
+          "result_ref": true,
+          "real_requests": 2,
+          "tokens_used": 2560
+        }
+      ]
+    },
+    {
+      "item_id": "scorebook-repeat",
+      "module": "scorebook",
+      "phase": "repeat",
+      "state": "effective",
+      "effective": true,
+      "entries": [
+        "e1",
+        "e2",
+        "e3",
+        "e4"
+      ],
+      "rounds": [
+        {
+          "round": 1,
+          "status": "completed",
+          "entry": "e2",
+          "coverage": "covered",
+          "verdict": "confirmed",
+          "cleanup": true,
+          "result_ref": true,
+          "real_requests": 2,
+          "tokens_used": 2382
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "这次没有新发起模型请求或容器作业。",
+    "Docker Linux 引擎当前未启动，环境变量未配置 Responses 模型。",
+    "真实归档的原始工具链、请求和清理事实来自 acceptance_source_commit；当前 SHA 只做报告回读和 UI 验证。"
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "candidate_sha": "1e477c49e767a6fa89b638ca36ff4f27385e5c74",
+  "generated_at_utc": "2026-12-24T15:54:40.645200+00:00",
+  "operator": "automated Textual Pilot（同事实测，不等同测试同事人工计时）",
+  "same_fact_inputs": {
+    "business_project": "D:\\develop\\group-buy-suite\\group-buy-market",
+    "registered_sample": "scorebook / ScoreBook.java",
+    "archived_batch": "s5-script / scorebook-repeat"
+  },
+  "scenarios": {
+    "actual_project_open": {
+      "path": "D:/develop/group-buy-suite/group-buy-market",
+      "screen_after_paste": "project-confirm",
+      "screen_after_cancel": "chat",
+      "run_start_called": false,
+      "rpc_methods": [
+        "core.info"
+      ],
+      "db_counts_after_cancel": {
+        "runs": 0,
+        "jobs": 0,
+        "model_calls": 0
+      },
+      "db_counts_after_flow": {
+        "runs": 0,
+        "jobs": 0,
+        "model_calls": 0
+      },
+      "confirm_elapsed_seconds": 0.253,
+      "ready_elapsed_seconds": 0.629,
+      "summary": "项目检查 · 仅本机读取\nD:\\develop\\group-buy-suite\\group-buy-market\n\n工程：Maven / Spring Boot 2.7.12（pom.xml）\nJava：8（pom.xml · properties/java.version）\n构建文件：pom.xml、group-buy-market-api/pom.xml、group-buy-market-app/pom.xml、group-buy-market-domain/pom.xml、group-buy-market-infrastructure/pom.xml、group-buy-market-trigger/pom.xml、group-buy-market-types/pom.xml\nMaven 子模块：6\n  · group-buy-market-api（pom.xml 声明）\n  · group-buy-market-app（pom.xml 声明）\n  · group-buy-market-domain（pom.xml 声明）\n  · group-buy-market-trigger（pom.xml 声明）\n  · group-buy-market-infrastructure（pom.xml 声明）\n  · group-buy-market-types（pom.xml 声明）\n\n测试资料：0 个候选入口\n历史资料：0 份（未绑定当前版本）\n\n本次未执行动态测试\n当前 Java 17 单类检测器不支持 Maven 多模块或 Spring Boot 服务。\n请与测试维护者确认目标、受信测试入口和运行环境，再登记送测。",
+      "materials": "限定范围内未找到测试资料。",
+      "assertions": [
+        "Maven",
+        "Java：8",
+        "Spring Boot 2.7.12",
+        "Maven 子模块：6",
+        "本次未执行动态测试",
+        "项目检查为只读"
+      ]
+    },
+    "registered_preview": {
+      "module": "scorebook",
+      "batch_mode": "preview",
+      "ready_elapsed_seconds": 0.551,
+      "worker_started": false,
+      "db_counts": {
+        "runs": 1,
+        "jobs": 0,
+        "model_calls": 2
+      },
+      "view": "计划预览 · 不执行 · preview-d79e3021e602476ea17a5ec7828d5604\nD:\\agent\\ConcurAgent  /  scorebook  /  快照 1f75f87c8a26d29ebb1ce9c8f62a74b26ce00fe8c4da2b79d18f637d995819bf\n目标：检查同一实例的目标字段是否被多线程访问 · points:I\n批次有效 0/1 · {'not_started': 1} · 推进中\n当前项：sample · 未启动 · missing_observation\n总预算：40000 Token / 8 轮 / 900 秒",
+      "detail": "计划预览 · 不执行 · preview-d79e3021e602476ea17a5ec7828d5604\nD:\\agent\\ConcurAgent  /  scorebook  /  快照 1f75f87c8a26d29ebb1ce9c8f62a74b26ce00fe8c4da2b79d18f637d995819bf\n目标：检查同一实例的目标字段是否被多线程访问 · points:I\n批次有效 0/1 · {'waiting': 1}\n当前项：sample · 待审批 · missing_observation\n总预算：40000 Token / 8 轮 / 900 秒\n\n第 1 轮 · Run 状态 waiting · —\nRun：1d8eef47e5224b109b8396177d1c1ec9 · 计划：705f8028d6ec503dcbf7b184422fe99776af21723e4a80bbbcc0f39d8b7cb3c1\n入口 e1 · points:I · 按已登记入口顺序选择尚未使用的用例。\n引用：4–4、27–27\n工具链：b34e257d9b1c0d82a2db47b91c3491070868354a4b4ae7837031120e9aca5744\n覆盖、结论和清理：尚无已签收证据",
+      "assertions": [
+        "计划预览 · 不执行",
+        "未启动 Worker",
+        "jobs=0",
+        "拒绝本轮"
+      ]
+    },
+    "archived_real_batch_replay": {
+      "batch": "s5-script",
+      "item": "scorebook-repeat",
+      "source_state": ".concuragent/intake-live-20261220-e077b1f7（复制到临时目录）",
+      "ready_elapsed_seconds": 0.958,
+      "db_counts_after_replay": {
+        "runs": 20,
+        "jobs": 20,
+        "model_calls": 40
+      },
+      "rounds": [
+        {
+          "round": 1,
+          "status": "completed",
+          "run_present": true,
+          "independent_followup": false,
+          "prior_ref_present": false,
+          "entry": "e1",
+          "coverage": "not_covered",
+          "verdict": "inconclusive",
+          "cleanup_verified": true,
+          "result_ref_present": true
+        },
+        {
+          "round": 2,
+          "status": "completed",
+          "run_present": true,
+          "independent_followup": true,
+          "prior_ref_present": true,
+          "entry": "e2",
+          "coverage": "covered",
+          "verdict": "confirmed",
+          "cleanup_verified": true,
+          "result_ref_present": true
+        }
+      ],
+      "view": "登记样例送测 · s5-script\nD:\\agent\\ConcurAgent  /  scorebook  /  快照 1f75f87c8a26d29ebb1ce9c8f62a74b26ce00fe8c4da2b79d18f637d995819bf\n目标：Choose a registered entry to see if two threads can access the same instance's points:I and determine whether their read/write actions have a conflict in this test. · points:I\n批次有效 4/4 · {'effective': 4}\n当前项：scorebook-repeat · 有效完成 · independently_mapped_hb_witness\n总预算：50000 Token / 8 轮 / 1800 秒\n\n第 1 轮 · Run 状态 completed · I02\nRun：40910eff17c14aef83cfb8546b5b255f · 计划：06f8629b2b2abc5b338f4318a8e302a638a97ca51f0724d79376c49e1453f7f0\n入口 e1 · 覆盖 not_covered · 结论 inconclusive · target_not_covered\n清理 已核实 · 原件 569d20ca333189a2834368485a3cc25f5baedb4cd91c97f5a6ce0b17e0df2ced\n\n第 2 轮 · Run 状态 completed · I02\nRun：49b773ed5c2c4dd89ad1f4c7799e1524 · 计划：a589bf4107593f80d70567c63d598d72565ee71fd720a4260a15881a841d3491\n补测依据：首轮原件 569d20ca333189a2834368485a3cc25f5baedb4cd91c97f5a6ce0b17e0df2ced；本轮需独立审批\n入口 e2 · 覆盖 covered · 结论 confirmed · independently_mapped_hb_witness\n清理 已核实 · 原件 93997e6807b7da5623a9b4803754dba6066b78d50cfba36cd1ea5b1c87310fed\n  recordPoint()V:8 · WRITE\n  recordPoint()V:7 · READ",
+      "raw_excerpt": "本轮原件 · 第 1 行起（再次点击翻页）\n{\n  \"schema_version\": 1,\n  \"job\": {\n    \"schema_version\": 1,\n    \"scope\": {\n      \"schema_version\": 1,\n      \"run_id\": \"49b773ed5c2c4dd89ad1f4c7799e1524\",\n      \"snapshot\": \"1f75f87c8a26d29ebb1ce9c8f62a74b26ce00fe8c4da2b79d18f637d995819bf\",\n      \"toolchain_ref\": \"96081e0e238627257fc7a0dab1d0924a609bba8809d40cb662af47f00115566b\"\n    },\n    \"plan_ref\": \"a589bf4107593f80d70567c63d598d72565ee71fd720a4260a15881a841d3491\"",
+      "assertions": [
+        "首轮 not_covered/inconclusive",
+        "独立补测 covered/confirmed",
+        "两轮清理已核实",
+        "原件可回查",
+        "回放未启动新 Worker"
+      ],
+      "fresh_execution": false,
+      "fresh_execution_blocker": "当前机器 Docker Linux 引擎未启动，且未配置 Responses 模型；本项为真实归档在当前 SHA 下的 UI/Core 回读，不冒充新模型或容器实跑。"
+    }
+  },
+  "human_metrics": {
+    "first_elapsed_seconds": null,
+    "manual_minutes": null,
+    "assistance_count": null,
+    "misread_count": null,
+    "reason": "本次由 Pilot 驱动，不能把自动化墙钟或机器耗时写成人工同事实测。"
+  }
+}

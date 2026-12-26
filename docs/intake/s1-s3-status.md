@@ -28,3 +28,7 @@ uv run --offline --locked concuragent intake jvm-demo --target '核对共享实�
 ```powershell
 uv run --offline --locked pytest -q -m 'not docker and not live and not jvm' --cov --cov-fail-under=90.01
 ```
+
+## 发布候选 U3 补证（2026-12-24）
+
+当前候选 `1e477c49e767a6fa89b638ca36ff4f27385e5c74` 已用现有真实验收归档做只读回读：`s5-agent` 报告命令退出码 `0`，4 个登记项均为有效完成，ThreadCase 的首接/重复选 `t01`，ScoreBook 的首接/重复选 `e2`。归档真实模型用量为 8 次请求、9,826 Token；回读前后 `runs/jobs/model_calls` 均为 20/20/40，没有新增作业。原始真实工具链和模型请求仍以 [`live-acceptance-2026-12-20.md`](live-acceptance-2026-12-20.md) 的 `b530bea` 验收为准，当前记录不把回放冒充新实时执行。详见 [`U3 当前候选回读证据`](u3-real-acceptance-2026-12-24.json)。

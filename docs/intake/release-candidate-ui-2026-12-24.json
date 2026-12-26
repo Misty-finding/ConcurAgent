@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "candidate_sha": "1e477c49e767a6fa89b638ca36ff4f27385e5c74",
+  "generated_at_utc": "2026-12-24T15:06:05.948090+00:00",
+  "tool": "真实 Textual Pilot + 本地 Core（offline demo / 只读状态目录）",
+  "scenarios": {
+    "project_open_cancel_confirm": {
+      "cancel": {
+        "screen_after_paste": "project-confirm",
+        "screen_after_cancel": "chat",
+        "rpc_calls": [
+          "core.info"
+        ],
+        "run_start_called": false,
+        "db_counts_after_cancel": {
+          "runs": 0,
+          "jobs": 0,
+          "model_calls": 0
+        }
+      },
+      "confirm_summary": "项目检查 · 仅本机读取\n<预约项目>\n\n工程：Maven / Spring Boot 2.7.12（pom.xml）\nJava：8（pom.xml · properties/java.version）\n构建文件：pom.xml、module-1/pom.xml、module-2/pom.xml、module-3/pom.xml、module-4/pom.xml、module-5/pom.xml、module-6/pom.xml\nMaven 子模块：6\n  · module-1（pom.xml 声明）\n  · module-2（pom.xml 声明）\n  · module-3（pom.xml 声明）\n  · module-4（pom.xml 声明）\n  · module-5（pom.xml 声明）\n  · module-6（pom.xml 声明）\n\n测试资料：1 个候选入口\n历史资料：1 份（未绑定当前版本）\n\n本次未执行动态测试\n当前 Java 17 单类检测器不支持 Maven 多模块或 Spring Boot 服务。\n请与测试维护者确认目标、受信测试入口和运行环境，再登记送测。",
+      "materials_view": "历史资料（本次未验证） · tests/evidence/legacy.json\n测试入口候选 · tests/case.mjs",
+      "legacy_report_view": "预约业务报告 · 历史记录 · 当前版本未验证\n测试目标：同一申请重复提交，只受理一次（booking.duplicate_submit.once）\n报告文件：tests/evidence/legacy.json\n报告摘要：<脱敏标识>\n来源校验：未核验\n版本绑定：未匹配或未提供快照\n历史参考：当时记录为通过 · 耗时 120 ms（不计入当前版本完成数）\n\n受理次数：缺失（仅历史布尔结果，无请求分类计数）\n最终业务效果：缺失（仅历史布尔结果，无终态 SQL / Redis 观测）\n证据完整性：仅历史布尔记录\n资源回收：缺失\n\n缺失条件 / 阻断原因：\n  · 缺少当前项目 ID 与源码快照绑定\n  · 缺少受信测试来源、任务 ID、套件版本与输入指纹\n  · 缺少受理响应分类计数与最终业务效果原件\n  · 缺少资源回收状态与原始附件 SHA-256 摘要\n\n说明与限制：\n  · 历史记录的 passed 仅反映旧报告导出时结果，不能作为当前版本验证结论。\n  · 仅针对单一业务契约：同一申请重复提交，只受理一次。\n  · 不代表 JVM 数据竞争或区域原子性结论。\n  · 不由模型判定通过，仅基于本地报告与可核验摘要。",
+      "db_counts_after_flow": {
+        "runs": 0,
+        "jobs": 0,
+        "model_calls": 0
+      },
+      "assertions": [
+        "Maven",
+        "Java：8",
+        "Spring Boot 2.7.12",
+        "Maven 子模块：6",
+        "本次未执行动态测试",
+        "历史记录 · 当前版本未验证"
+      ]
+    },
+    "intake_preview": {
+      "preview": true,
+      "worker_started": false,
+      "db_counts": {
+        "runs": 1,
+        "jobs": 0,
+        "model_calls": 2
+      },
+      "view_excerpt": "计划预览 · 不执行 · preview-<脱敏标识>\n<仓库>  /  scorebook  /  快照 <脱敏标识>\n目标：检查同一实例的目标字段是否被多线程访问 · points:I\n批次有效 0/1 · {'not_started': 1} · 推进中\n当前项：sample · 未启动 · missing_observation\n总预算：40000 Token / 8 轮 / 900 秒",
+      "detail_excerpt": "计划预览 · 不执行 · preview-<脱敏标识>\n<仓库>  /  scorebook  /  快照 <脱敏标识>\n目标：检查同一实例的目标字段是否被多线程访问 · points:I\n批次有效 0/1 · {'denied': 1}\n当前项：sample · 已拒绝 · missing_observation\n总预算：40000 Token / 8 轮 / 900 秒\n\n第 1 轮 · Run 状态 waiting · —\nRun：<脱敏标识> · 计划：<脱敏标识>\n入口 e1 · points:I · 按已登记入口顺序选择尚未使用的用例。\n引用：4–4、27–27\n工具链：<脱敏标识>\n覆盖、结论和清理：尚无已签收证据",
+      "assertions": [
+        "计划预览 · 不执行",
+        "未启动 Worker",
+        "零 Worker",
+        "拒绝本轮"
+      ]
+    },
+    "intake_replay": {
+      "state_source": "复制仓库 .concuragent/intake-live-20261220-e077b1f7 到临时目录",
+      "batch_id": "s5-script",
+      "item": "scorebook-repeat",
+      "rounds": [
+        {
+          "round": 1,
+          "run_id": "run-1",
+          "independent_from_prior": false,
+          "prior_ref_present": false,
+          "coverage": "not_covered",
+          "verdict": "inconclusive",
+          "cleanup_verified": true,
+          "result_ref": "artifact-1"
+        },
+        {
+          "round": 2,
+          "run_id": "run-2",
+          "independent_from_prior": true,
+          "prior_ref_present": true,
+          "coverage": "covered",
+          "verdict": "confirmed",
+          "cleanup_verified": true,
+          "result_ref": "artifact-2"
+        }
+      ],
+      "view_excerpt": "登记样例送测 · s5-script\n<仓库>  /  scorebook  /  快照 <脱敏标识>\n目标：Choose a registered entry to see if two threads can access the same instance's points:I and determine whether their read/write actions have a conflict in this test. · points:I\n批次有效 4/4 · {'effective': 4}\n当前项：scorebook-repeat · 有效完成 · independently_mapped_hb_witness\n总预算：50000 Token / 8 轮 / 1800 秒\n\n第 1 轮 · Run 状态 completed · I02\nRun：<脱敏标识> · 计划：<脱敏标识>\n入口 e1 · 覆盖 not_covered · 结论 inconclusive · target_not_covered\n清理 已核实 · 原件 <脱敏标识>\n\n第 2 轮 · Run 状态 completed · I02\nRun：<脱敏标识> · 计划：<脱敏标识>\n补测依据：首轮原件 <脱敏标识>；本轮需独立审批\n入口 e2 · 覆盖 covered · 结论 confirmed · independently_mapped_hb_witness\n清理 已核实 · 原件 <脱敏标识>\n  recordPoint()V:8 · WRITE\n  recordPoint()V:7 · READ",
+      "raw_excerpt": "本轮原件 · 第 1 行起（再次点击翻页）\n{\n  \"schema_version\": 1,\n  \"job\": {\n    \"schema_version\": 1,\n    \"scope\": {\n      \"schema_version\": 1,\n      \"run_id\": \"<脱敏标识>\",\n      \"snapshot\": \"<脱敏标识>\",\n      \"toolchain_ref\": \"<脱敏标识>\"\n    },\n    \"plan_ref\": \"<脱敏标识>\"",
+      "assertions": [
+        "首轮覆盖",
+        "独立补测",
+        "最终结论",
+        "清理已核实",
+        "原件可回查"
+      ]
+    }
+  }
+}
