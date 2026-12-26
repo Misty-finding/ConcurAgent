@@ -1,0 +1,440 @@
+{
+  "$defs": {
+    "AnalysisUnit": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "maven_service",
+            "frontend_web",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "module_inventory": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ModuleInventory"
+          },
+          "title": "Module Inventory",
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "root_path": {
+          "minLength": 1,
+          "title": "Root Path",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "unit_id": {
+          "minLength": 1,
+          "title": "Unit Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "unit_id",
+        "kind",
+        "name",
+        "root_path"
+      ],
+      "title": "AnalysisUnit",
+      "type": "object"
+    },
+    "ArtifactRef": {
+      "additionalProperties": false,
+      "description": "A content-addressed path plus the stable logical reference used in reports.",
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "ref": {
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "path",
+        "ref"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    },
+    "BudgetSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "max_requests": {
+          "minimum": 0,
+          "title": "Max Requests",
+          "type": "integer"
+        },
+        "max_tokens": {
+          "minimum": 0,
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "profile_id": {
+          "minLength": 1,
+          "title": "Profile Id",
+          "type": "string"
+        },
+        "requests_used": {
+          "minimum": 0,
+          "title": "Requests Used",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "tokens_used": {
+          "minimum": 0,
+          "title": "Tokens Used",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "profile_id",
+        "requests_used",
+        "tokens_used",
+        "max_requests",
+        "max_tokens"
+      ],
+      "title": "BudgetSummary",
+      "type": "object"
+    },
+    "Candidate": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "minLength": 1,
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "claim": {
+          "minLength": 1,
+          "title": "Claim",
+          "type": "string"
+        },
+        "evidence_refs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "title": "Evidence Refs",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "source_refs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "title": "Source Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "claim"
+      ],
+      "title": "Candidate",
+      "type": "object"
+    },
+    "ModuleInventory": {
+      "additionalProperties": false,
+      "properties": {
+        "build_file": {
+          "minLength": 1,
+          "title": "Build File",
+          "type": "string"
+        },
+        "module_id": {
+          "minLength": 1,
+          "title": "Module Id",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArtifactRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "module_id",
+        "path",
+        "build_file"
+      ],
+      "title": "ModuleInventory",
+      "type": "object"
+    },
+    "ReviewConclusion": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "minLength": 1,
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "review_id": {
+          "minLength": 1,
+          "title": "Review Id",
+          "type": "string"
+        },
+        "review_session": {
+          "minLength": 1,
+          "title": "Review Session",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "source_refs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "title": "Source Refs",
+          "type": "array"
+        },
+        "verdict": {
+          "enum": [
+            "supported",
+            "excluded",
+            "evidence_insufficient"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        }
+      },
+      "required": [
+        "review_id",
+        "candidate_id",
+        "review_session",
+        "verdict",
+        "rationale"
+      ],
+      "title": "ReviewConclusion",
+      "type": "object"
+    },
+    "TrialResult": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_refs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArtifactRef"
+          },
+          "title": "Artifact Refs",
+          "type": "array"
+        },
+        "assertions_passed": {
+          "title": "Assertions Passed",
+          "type": "boolean"
+        },
+        "fixture_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Fixture Digest",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "serial_baseline",
+            "parallel_trial",
+            "perturbed"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seed": {
+          "title": "Seed",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "inconclusive",
+            "blocked",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "trial_id": {
+          "minLength": 1,
+          "title": "Trial Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trial_id",
+        "mode",
+        "seed",
+        "fixture_digest",
+        "assertions_passed",
+        "status"
+      ],
+      "title": "TrialResult",
+      "type": "object"
+    },
+    "VerdictKind": {
+      "enum": [
+        "confirmed",
+        "not_reproduced",
+        "inconclusive",
+        "partial",
+        "blocked"
+      ],
+      "title": "VerdictKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "budget_summary": {
+      "$ref": "#/$defs/BudgetSummary"
+    },
+    "candidates": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Candidate"
+      },
+      "title": "Candidates",
+      "type": "array"
+    },
+    "cleanup_state": {
+      "enum": [
+        "pending",
+        "done",
+        "failed",
+        "unknown",
+        "cleanup_pending"
+      ],
+      "title": "Cleanup State",
+      "type": "string"
+    },
+    "gaps": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Gaps",
+      "type": "array"
+    },
+    "java8_runtime_evidence": {
+      "title": "Java8 Runtime Evidence",
+      "type": "boolean"
+    },
+    "reviews": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ReviewConclusion"
+      },
+      "title": "Reviews",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "snapshot_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Snapshot Sha256",
+      "type": "string"
+    },
+    "trials": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/TrialResult"
+      },
+      "title": "Trials",
+      "type": "array"
+    },
+    "units": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AnalysisUnit"
+      },
+      "title": "Units",
+      "type": "array"
+    },
+    "verdict": {
+      "$ref": "#/$defs/VerdictKind"
+    }
+  },
+  "required": [
+    "snapshot_sha256",
+    "verdict",
+    "java8_runtime_evidence",
+    "cleanup_state",
+    "budget_summary"
+  ],
+  "title": "WorkflowReport",
+  "type": "object"
+}

@@ -1,0 +1,57 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "created_at": {
+      "minLength": 1,
+      "title": "Created At",
+      "type": "string"
+    },
+    "file_count": {
+      "minimum": 0,
+      "title": "File Count",
+      "type": "integer"
+    },
+    "jdk_profile_id": {
+      "minLength": 1,
+      "title": "Jdk Profile Id",
+      "type": "string"
+    },
+    "manifest_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Manifest Sha256",
+      "type": "string"
+    },
+    "maven_version": {
+      "minLength": 1,
+      "title": "Maven Version",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "snapshot_id": {
+      "minLength": 1,
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "source_root": {
+      "minLength": 1,
+      "title": "Source Root",
+      "type": "string"
+    }
+  },
+  "required": [
+    "snapshot_id",
+    "source_root",
+    "manifest_sha256",
+    "file_count",
+    "jdk_profile_id",
+    "maven_version",
+    "created_at"
+  ],
+  "title": "SnapshotIdentity",
+  "type": "object"
+}

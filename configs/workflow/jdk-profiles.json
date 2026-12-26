@@ -1,0 +1,18 @@
+[
+  {
+    "class_major": 52,
+    "compile_jdk": 17,
+    "image_digest": null,
+    "java8_runtime_evidence": false,
+    "profile_id": "jdk17-bytecode8",
+    "rapid_jdk": "17/21",
+    "runtime_jdk": 17,
+    "schema_version": 1,
+    "target_bytecode": 8,
+    "tool_jdk": 21,
+    "unsupported_jvm_flags": [
+      "MaxPermSize",
+      "PrintGCDateStamps"
+    ]
+  }
+]

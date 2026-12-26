@@ -1,0 +1,44 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "complete": {
+      "title": "Complete",
+      "type": "boolean"
+    },
+    "event_count": {
+      "minimum": 0,
+      "title": "Event Count",
+      "type": "integer"
+    },
+    "gaps": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Gaps",
+      "type": "array"
+    },
+    "rapid_eligible": {
+      "title": "Rapid Eligible",
+      "type": "boolean"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "target_hit": {
+      "title": "Target Hit",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "target_hit",
+    "event_count",
+    "complete",
+    "rapid_eligible"
+  ],
+  "title": "TraceQuality",
+  "type": "object"
+}

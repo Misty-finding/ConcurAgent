@@ -1,0 +1,25 @@
+{
+  "enum": [
+    "draft",
+    "planned",
+    "approved",
+    "preparing",
+    "ready",
+    "instrumented",
+    "built",
+    "running",
+    "collected",
+    "analyzed",
+    "reviewing",
+    "reported",
+    "cleaned",
+    "blocked",
+    "partial",
+    "failed",
+    "cancelled",
+    "inconclusive",
+    "blocked_needs_evidence"
+  ],
+  "title": "WorkflowStage",
+  "type": "string"
+}

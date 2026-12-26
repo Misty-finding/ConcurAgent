@@ -1,0 +1,86 @@
+{
+  "$defs": {
+    "ArtifactRef": {
+      "additionalProperties": false,
+      "description": "A content-addressed path plus the stable logical reference used in reports.",
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "ref": {
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "path",
+        "ref"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "bootstrap_required": {
+      "title": "Bootstrap Required",
+      "type": "boolean"
+    },
+    "effective_config_ref": {
+      "$ref": "#/$defs/ArtifactRef"
+    },
+    "fixture_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Fixture Digest",
+      "type": "string"
+    },
+    "healthchecks": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Healthchecks",
+      "type": "array"
+    },
+    "namespace": {
+      "minLength": 1,
+      "title": "Namespace",
+      "type": "string"
+    },
+    "profile": {
+      "minLength": 1,
+      "title": "Profile",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "profile",
+    "namespace",
+    "effective_config_ref",
+    "fixture_digest",
+    "bootstrap_required"
+  ],
+  "title": "EnvironmentPlan",
+  "type": "object"
+}

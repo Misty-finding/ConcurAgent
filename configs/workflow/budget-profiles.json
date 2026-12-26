@@ -1,0 +1,284 @@
+[
+  {
+    "allow_borrowing": false,
+    "global_max_requests": 12,
+    "global_max_tokens": 40000,
+    "max_modules": 1,
+    "max_turns": 12,
+    "profile_id": "single-entry-m1a",
+    "schema_version": 1,
+    "stages": [
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "preflight",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "environment",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "build",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "run",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "rapid",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "report",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "cleanup",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 2,
+        "max_tokens": 6000,
+        "required_refs": [
+          "snapshot"
+        ],
+        "schema_version": 1,
+        "stage": "structure",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 2,
+        "max_tokens": 6000,
+        "required_refs": [
+          "module_inventory"
+        ],
+        "schema_version": 1,
+        "stage": "scenario",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 2,
+        "max_tokens": 6000,
+        "required_refs": [
+          "scenario_contract"
+        ],
+        "schema_version": 1,
+        "stage": "instrumentation",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 3,
+        "max_tokens": 12000,
+        "required_refs": [
+          "trace_quality",
+          "trial_results"
+        ],
+        "schema_version": 1,
+        "stage": "analysis",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 2,
+        "max_tokens": 6000,
+        "required_refs": [
+          "candidate"
+        ],
+        "schema_version": 1,
+        "stage": "review",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 1,
+        "max_tokens": 4000,
+        "required_refs": [
+          "exception_context"
+        ],
+        "schema_version": 1,
+        "stage": "exception_reserve",
+        "wall_time_seconds": 600
+      }
+    ]
+  },
+  {
+    "allow_borrowing": false,
+    "global_max_requests": 24,
+    "global_max_tokens": 78000,
+    "max_modules": 6,
+    "max_turns": 24,
+    "profile_id": "full-module",
+    "schema_version": 1,
+    "stages": [
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "preflight",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "environment",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "build",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "run",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "rapid",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "report",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "blocked",
+        "max_requests": 0,
+        "max_tokens": 0,
+        "required_refs": [],
+        "schema_version": 1,
+        "stage": "cleanup",
+        "wall_time_seconds": 300
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 6,
+        "max_tokens": 18000,
+        "required_refs": [
+          "snapshot"
+        ],
+        "schema_version": 1,
+        "stage": "structure",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 4,
+        "max_tokens": 12000,
+        "required_refs": [
+          "module_inventory"
+        ],
+        "schema_version": 1,
+        "stage": "scenario",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 4,
+        "max_tokens": 12000,
+        "required_refs": [
+          "scenario_contract"
+        ],
+        "schema_version": 1,
+        "stage": "instrumentation",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 5,
+        "max_tokens": 20000,
+        "required_refs": [
+          "trace_quality",
+          "trial_results"
+        ],
+        "schema_version": 1,
+        "stage": "analysis",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 4,
+        "max_tokens": 12000,
+        "required_refs": [
+          "candidate"
+        ],
+        "schema_version": 1,
+        "stage": "review",
+        "wall_time_seconds": 600
+      },
+      {
+        "degrade_target": "partial",
+        "max_requests": 1,
+        "max_tokens": 4000,
+        "required_refs": [
+          "exception_context"
+        ],
+        "schema_version": 1,
+        "stage": "exception_reserve",
+        "wall_time_seconds": 600
+      }
+    ]
+  }
+]

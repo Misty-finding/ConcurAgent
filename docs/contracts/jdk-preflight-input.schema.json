@@ -1,0 +1,47 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "image_digest": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Image Digest"
+    },
+    "observed_class_major": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Observed Class Major"
+    },
+    "observed_jvm_flags": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Observed Jvm Flags",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "observed_class_major"
+  ],
+  "title": "JdkPreflightInput",
+  "type": "object"
+}

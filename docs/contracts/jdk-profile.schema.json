@@ -1,0 +1,83 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "class_major": {
+      "exclusiveMinimum": 0,
+      "title": "Class Major",
+      "type": "integer"
+    },
+    "compile_jdk": {
+      "exclusiveMinimum": 0,
+      "title": "Compile Jdk",
+      "type": "integer"
+    },
+    "image_digest": {
+      "anyOf": [
+        {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Image Digest"
+    },
+    "java8_runtime_evidence": {
+      "title": "Java8 Runtime Evidence",
+      "type": "boolean"
+    },
+    "profile_id": {
+      "minLength": 1,
+      "title": "Profile Id",
+      "type": "string"
+    },
+    "rapid_jdk": {
+      "minLength": 1,
+      "title": "Rapid Jdk",
+      "type": "string"
+    },
+    "runtime_jdk": {
+      "exclusiveMinimum": 0,
+      "title": "Runtime Jdk",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "target_bytecode": {
+      "exclusiveMinimum": 0,
+      "title": "Target Bytecode",
+      "type": "integer"
+    },
+    "tool_jdk": {
+      "exclusiveMinimum": 0,
+      "title": "Tool Jdk",
+      "type": "integer"
+    },
+    "unsupported_jvm_flags": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Unsupported Jvm Flags",
+      "type": "array"
+    }
+  },
+  "required": [
+    "profile_id",
+    "compile_jdk",
+    "target_bytecode",
+    "class_major",
+    "runtime_jdk",
+    "tool_jdk",
+    "rapid_jdk",
+    "java8_runtime_evidence"
+  ],
+  "title": "JdkProfile",
+  "type": "object"
+}

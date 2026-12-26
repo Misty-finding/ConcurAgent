@@ -1,0 +1,107 @@
+{
+  "$defs": {
+    "ArtifactRef": {
+      "additionalProperties": false,
+      "description": "A content-addressed path plus the stable logical reference used in reports.",
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "ref": {
+          "minLength": 1,
+          "title": "Ref",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "path",
+        "ref"
+      ],
+      "title": "ArtifactRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "assertions": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Assertions",
+      "type": "array"
+    },
+    "cleanup_method": {
+      "minLength": 1,
+      "title": "Cleanup Method",
+      "type": "string"
+    },
+    "entry": {
+      "minLength": 1,
+      "title": "Entry",
+      "type": "string"
+    },
+    "fixture_digest": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Fixture Digest",
+      "type": "string"
+    },
+    "legal_inputs": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ArtifactRef"
+      },
+      "title": "Legal Inputs",
+      "type": "array"
+    },
+    "needs_evidence": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Needs Evidence",
+      "type": "array"
+    },
+    "required_dependencies": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ArtifactRef"
+      },
+      "title": "Required Dependencies",
+      "type": "array"
+    },
+    "scenario_id": {
+      "minLength": 1,
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "scenario_id",
+    "entry",
+    "fixture_digest",
+    "cleanup_method"
+  ],
+  "title": "ScenarioContract",
+  "type": "object"
+}

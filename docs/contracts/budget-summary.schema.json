@@ -1,0 +1,45 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "max_requests": {
+      "minimum": 0,
+      "title": "Max Requests",
+      "type": "integer"
+    },
+    "max_tokens": {
+      "minimum": 0,
+      "title": "Max Tokens",
+      "type": "integer"
+    },
+    "profile_id": {
+      "minLength": 1,
+      "title": "Profile Id",
+      "type": "string"
+    },
+    "requests_used": {
+      "minimum": 0,
+      "title": "Requests Used",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "tokens_used": {
+      "minimum": 0,
+      "title": "Tokens Used",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "profile_id",
+    "requests_used",
+    "tokens_used",
+    "max_requests",
+    "max_tokens"
+  ],
+  "title": "BudgetSummary",
+  "type": "object"
+}

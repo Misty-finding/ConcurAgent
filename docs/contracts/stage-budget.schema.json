@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "BudgetStage": {
+      "enum": [
+        "preflight",
+        "environment",
+        "build",
+        "run",
+        "rapid",
+        "report",
+        "cleanup",
+        "structure",
+        "scenario",
+        "instrumentation",
+        "analysis",
+        "review",
+        "exception_reserve"
+      ],
+      "title": "BudgetStage",
+      "type": "string"
+    },
+    "DegradeTarget": {
+      "enum": [
+        "partial",
+        "blocked"
+      ],
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "degrade_target": {
+      "$ref": "#/$defs/DegradeTarget"
+    },
+    "max_requests": {
+      "minimum": 0,
+      "title": "Max Requests",
+      "type": "integer"
+    },
+    "max_tokens": {
+      "minimum": 0,
+      "title": "Max Tokens",
+      "type": "integer"
+    },
+    "required_refs": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Required Refs",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "stage": {
+      "$ref": "#/$defs/BudgetStage"
+    },
+    "wall_time_seconds": {
+      "exclusiveMinimum": 0,
+      "title": "Wall Time Seconds",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "stage",
+    "max_requests",
+    "max_tokens",
+    "wall_time_seconds",
+    "degrade_target"
+  ],
+  "title": "StageBudget",
+  "type": "object"
+}

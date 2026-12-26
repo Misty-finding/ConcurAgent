@@ -1,0 +1,42 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "evidence_disclaimer": {
+      "title": "Evidence Disclaimer",
+      "type": "string"
+    },
+    "java8_runtime_evidence": {
+      "title": "Java8 Runtime Evidence",
+      "type": "boolean"
+    },
+    "reasons": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Reasons",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "ok",
+        "blocked"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "evidence_disclaimer",
+    "java8_runtime_evidence"
+  ],
+  "title": "JdkPreflightResult",
+  "type": "object"
+}
