@@ -183,6 +183,7 @@ class JdkProfile(WorkflowModel):
     runtime_jdk: int = Field(gt=0)
     tool_jdk: int = Field(gt=0)
     rapid_jdk: str = Field(min_length=1)
+    # Profile eligibility; evidence for an individual run belongs to its result.
     java8_runtime_evidence: bool
     unsupported_jvm_flags: tuple[str, ...] = ()
     image_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
@@ -209,6 +210,11 @@ class JdkPreflightResult(WorkflowModel):
     java8_runtime_evidence: bool
 
 
+class JdkCompatibilityRow(WorkflowModel):
+    profile: JdkProfile
+    java8_evidence_requirement: Literal["ineligible", "observed_jdk8_execution"]
+
+
 def jdk17_bytecode8_profile() -> JdkProfile:
     return JdkProfile(
         profile_id="jdk17-bytecode8",
@@ -223,11 +229,38 @@ def jdk17_bytecode8_profile() -> JdkProfile:
     )
 
 
-def load_jdk_profiles(path: Path | None = None) -> tuple[JdkProfile]:
+def jdk8_runtime_profile() -> JdkProfile:
+    return JdkProfile(
+        profile_id="jdk8-runtime",
+        compile_jdk=8,
+        target_bytecode=8,
+        class_major=52,
+        runtime_jdk=8,
+        tool_jdk=21,
+        rapid_jdk="17/21",
+        java8_runtime_evidence=True,
+        unsupported_jvm_flags=(),
+    )
+
+
+def compatibility_matrix() -> dict[str, JdkCompatibilityRow]:
+    """Describe both profiles and the evidence required separately from static checks."""
+    java17, java8 = jdk17_bytecode8_profile(), jdk8_runtime_profile()
+    return {
+        java17.profile_id: JdkCompatibilityRow(
+            profile=java17, java8_evidence_requirement="ineligible"
+        ),
+        java8.profile_id: JdkCompatibilityRow(
+            profile=java8, java8_evidence_requirement="observed_jdk8_execution"
+        ),
+    }
+
+
+def load_jdk_profiles(path: Path | None = None) -> tuple[JdkProfile, JdkProfile]:
     return _load_profiles(
         path or _config_path("jdk-profiles.json"),
-        TypeAdapter(tuple[JdkProfile]),
-        (jdk17_bytecode8_profile(),),
+        TypeAdapter(tuple[JdkProfile, JdkProfile]),
+        (jdk17_bytecode8_profile(), jdk8_runtime_profile()),
     )
 
 

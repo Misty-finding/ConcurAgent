@@ -11,7 +11,9 @@ from concuragent.contracts.profiles import (
     JdkProfile,
     StageBudget,
     check_stage_admittance,
+    compatibility_matrix,
     full_module_budget,
+    jdk8_runtime_profile,
     jdk17_bytecode8_profile,
     load_budget_profiles,
     load_jdk_profiles,
@@ -157,7 +159,9 @@ def test_negative_usage_cannot_restore_budget(requests: int, tokens: int) -> Non
 
 
 def test_jdk_profile_and_successful_preflight_roundtrip() -> None:
-    (profile,) = load_jdk_profiles()
+    profile, java8 = load_jdk_profiles()
+    assert java8 == jdk8_runtime_profile()
+    assert compatibility_matrix()[java8.profile_id].profile == java8
     assert profile.profile_id == "jdk17-bytecode8"
     assert (profile.compile_jdk, profile.target_bytecode, profile.class_major) == (17, 8, 52)
     assert (profile.runtime_jdk, profile.tool_jdk, profile.rapid_jdk) == (17, 21, "17/21")
@@ -215,10 +219,9 @@ def test_jdk_preflight_requires_match_when_profile_pins_image() -> None:
 
 
 def test_jdk_preflight_cannot_produce_runtime_evidence() -> None:
-    profile = JdkProfile.model_validate(
-        jdk17_bytecode8_profile().model_dump() | {"runtime_jdk": 8, "java8_runtime_evidence": True}
-    )
-    assert preflight_jdk(profile, 52, (), DIGEST).java8_runtime_evidence is False
+    result = preflight_jdk(jdk8_runtime_profile(), 52, (), DIGEST)
+    assert result.status == "ok"
+    assert result.java8_runtime_evidence is False
 
 
 @pytest.mark.parametrize(
