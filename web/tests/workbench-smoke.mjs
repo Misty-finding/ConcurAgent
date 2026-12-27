@@ -22,9 +22,7 @@ class Workbench {
   }
 
   section(heading) {
-    return this.page.locator("section").filter({
-      has: this.page.getByRole("heading", { name: heading, exact: true }),
-    });
+    return this.page.getByRole("heading", { name: heading, exact: true }).locator("..");
   }
 }
 
@@ -88,10 +86,9 @@ try {
   // An unbootstrapped browser can see the shell, but cannot read Core's session or a Run.
   await page.goto(root);
   await workbench.visible(/BFF 未授权此浏览器/);
-  await workbench.show("计划", "分析计划");
-  await workbench.visible(/离线预览。连接启用了受管 M1a/);
+  await workbench.visible("连接本机服务后可开始分析。");
   assert.equal(requests.filter((item) => new URL(item.url()).pathname.startsWith("/api/workflow/")).length, 0);
-  assert.equal(await workbench.button("预览 M1a 计划").count(), 0);
+  assert.equal(await workbench.button("开始分析").count(), 0);
   assert.equal((await context.request.get(runPath)).status(), 401);
 
   const app = await page.goto(bootstrap);
@@ -101,7 +98,7 @@ try {
   assert.equal(redirect.headers().location, "/");
   assert.equal(redirect.headers()["referrer-policy"], "no-referrer");
   assert.equal(redirect.headers()["cache-control"], "no-store");
-  await workbench.visible("read_only");
+  await workbench.visible("本机服务已连接");
   const fresh = await browser.newContext({ baseURL: root });
   try {
     const reuse = await fresh.request.get(bootstrap, { maxRedirects: 0 });
@@ -115,7 +112,7 @@ try {
   await page.goBack();
   assert.equal(page.url(), root, "Back history retained the bootstrap query");
   await page.reload();
-  await workbench.visible("read_only");
+  await workbench.visible("本机服务已连接");
   const [cookie] = await context.cookies(new URL("/api/session", root).href);
   assert(cookie?.httpOnly && cookie.sameSite === "Strict" && cookie.path === "/api");
   const request = (path) => context.request.get(path);
@@ -125,26 +122,27 @@ try {
   await noBrowserSecrets(session.csrf_token, cookie);
   console.log("PASS: unauthenticated reads denied; bootstrap redirects once, with clean history and HttpOnly session.");
 
-  await page.getByRole("heading", { level: 1, name: "本地项目预检" }).waitFor();
+  await workbench.visible(/本机服务未开放新建分析/);
+  assert.equal(await workbench.button("开始分析").count(), 0);
+  assert.equal(await page.getByRole("heading", { name: "本地项目预检" }).count(), 0);
+  await page.getByText("查看项目与计划详情", { exact: true }).click();
   await page.getByLabel("本地绝对路径").fill(project);
   await workbench.button("读取预检").click();
   await workbench.section("最近一次预检 · BFF 返回").getByText(project, { exact: true }).waitFor();
   await workbench.visible("17 / 未识别");
   await workbench.visible("1 / 0 / 0");
   await workbench.button("查看计划与清单 →").click();
-  await page.getByRole("heading", { level: 1, name: "分析计划" }).waitFor();
-  await workbench.visible(/此 BFF 未启用受管 M1a/);
-  assert.equal(await workbench.button("预览 M1a 计划").count(), 0);
   await workbench.visible(/此处展示固定计划，不代表任一步已执行/);
   assert.equal(await workbench.section("11 步工作流").getByRole("listitem").count(), 11);
   await workbench.section("模型预算硬闸门").waitFor();
   await workbench.section("JDK 配置矩阵").waitFor();
 
-  await page.getByLabel("已有 Run ID").fill(run);
-  const [firstBatch] = await Promise.all([cursorBatch(0), workbench.button("打开 Run").click()]);
+  await workbench.show("历史报告", "历史报告");
+  const [firstBatch] = await Promise.all([cursorBatch(0), workbench.button(`打开 Run ${run}`).click()]);
   assert.deepEqual(firstBatch, [1, 2]);
   await workbench.section("分析单元与模块").getByRole("row", { name: new RegExp(task) }).waitFor();
-  await workbench.show("实时运行", "Run 实时记录");
+  await workbench.visible("报告尚未生成。生成后会在这里显示。");
+  await page.getByText("查看运行详情", { exact: true }).click();
   await workbench.visible("after_seq=2");
   const timeline = page.getByRole("region", { name: "M1a 工作流时间线" });
   await timeline.getByText(/未找到 M1a 单入口证据/).waitFor();
@@ -154,14 +152,10 @@ try {
   await live.getByRole("row", { name: /inventory_read/ }).waitFor();
   await live.getByRole("row", { name: /cleanup_receipt/ }).waitFor();
   for (const control of ["请求暂停", "请求恢复", "取消并请求清理", "协调恢复", "提交审批"]) {
-    assert(await workbench.button(control).isDisabled(), `${control} must be disabled`);
+    assert.equal(await workbench.button(control).count(), 0, `${control} must be absent`);
   }
-  assert(await page.getByLabel("审批哈希").isDisabled());
+  assert.equal(await page.getByLabel("审批哈希").count(), 0);
 
-  await workbench.show("报告", "结论与证据");
-  await workbench.visible("BFF 尚未提供该 Run 的持久化报告。");
-  await workbench.visible("暂无候选可复核。");
-  await workbench.show("实时运行", "Run 实时记录");
   assert.deepEqual(await cursorBatch(2), [], "The persisted tail must be empty before publication");
   const tail = cursorBatch(2, { nonempty: true });
   console.log("append-report-event"); // The Python fixture commits exactly one event now.
@@ -173,22 +167,27 @@ try {
   assert.equal(await live.getByText(/事件的序号存在缺口/).count(), 0);
   console.log("PASS: Projects metadata and Plan inventory; real SSE batches replay 1,2 → 3 with no duplicate or gap.");
 
-  await workbench.show("报告", "结论与证据");
-  const report = workbench.section("持久化报告");
+  const report = workbench.section("分析结果");
   await report.getByText("partial", { exact: true }).waitFor();
+  await report.getByText("结果不完整", { exact: true }).waitFor();
+  const [download] = await Promise.all([page.waitForEvent("download"), workbench.button("下载 Markdown").click()]);
+  assert.equal(download.suggestedFilename(), "workflow-report.md");
+  assert.equal(await download.failure(), null);
+  await report.getByText("查看报告详情与回执", { exact: true }).click();
   await report.getByText("java8_runtime_evidence=false", { exact: true }).waitFor();
   await report.getByText(gap, { exact: true }).waitFor();
   await report.getByText(cleanupId, { exact: true }).waitFor();
   assert.match(await report.getByText(cleanupId, { exact: true }).locator("..").innerText(), /cleanup pending/);
   assert.equal(await report.getByText("confirmed", { exact: true }).count(), 0);
+  await page.getByText("查看证据与工件", { exact: true }).click();
   await workbench.button("查看清单").waitFor();
   await page.getByRole("row", { name: /fixture-evidence\.txt/ })
     .getByRole("button", { name: "查看", exact: true }).click();
   await workbench.visible(evidence);
   assert.equal(await page.getByLabel("Run 工件 SHA-256").inputValue(), evidenceSha);
-  await workbench.button("标记已重读").click();
-  assert(await page.getByLabel("独立复核会话 ID").isDisabled());
-  assert(await workbench.button("提交独立复核").isDisabled());
+  assert.equal(await workbench.button("标记已重读").count(), 0);
+  assert.equal(await page.getByLabel("独立复核会话 ID").count(), 0);
+  assert.equal(await workbench.button("提交独立复核").count(), 0);
   await page.getByLabel("Run 工件 SHA-256").fill("0".repeat(64));
   await workbench.button("打开证据").click();
   await workbench.visible(/BFF 404 · artifact_not_found/);
@@ -218,7 +217,7 @@ try {
   }
   await noBrowserSecrets(session.csrf_token, cookie);
   assert.deepEqual(pageErrors, []);
-  console.log("PASS: disabled controls and review, no persisted browser data, private files and cross-Run artifact denied, all six mutation routes absent.");
+  console.log("PASS: controls and review hidden in read-only mode, no persisted browser data, private files and cross-Run artifact denied, mutation routes absent.");
 } catch (error) {
   if (process.env.WORKBENCH_SCREENSHOT) {
     await page.screenshot({ path: process.env.WORKBENCH_SCREENSHOT }).catch(() => {});

@@ -23,13 +23,13 @@ uv run --locked concuragent serve --demo --root examples/mini --state-dir .concu
 Start-Process ((Get-Content .concuragent/bff.json -Raw | ConvertFrom-Json).bootstrap_url)
 ```
 
-BFF 建立 HttpOnly cookie 后重定向到工作台。超时则重启 Core 取得新入口。工件默认从 `<state-dir>/artifacts` 读取；如果 Run 使用了其他目录，可用 `--bff-artifacts` 指定。默认工作台可浏览或按 ID 打开已有 Run。
+BFF 建立 HttpOnly cookie 后重定向到工作台。超时则重启 Core 取得新入口。工件默认从 `<state-dir>/artifacts` 读取；如果 Run 使用了其他目录，可用 `--bff-artifacts` 指定。「历史报告」可直接打开已有 Run；已知 ID 时用「筛选或按 Run ID 查找」。静态工作流、项目预检、模块、预算和 JDK 矩阵在「查看项目与计划详情」下。
 
-默认 Core 不开放浏览器执行。启动 `serve` 时显式指定 `--bff-managed-m1a`、`--workflow-image-id` 和 `--workflow-class-major`，可为该 Core 配置的项目开放受管入口。浏览器会话仍显示 `read_only`，并单独标记「受管 M1a 已启用」。
+默认 Core 不开放浏览器执行。启动 `serve` 时显式指定 `--bff-managed-m1a`、`--workflow-image-id` 和 `--workflow-class-major`，可为该 Core 配置的项目开放「开始分析」。会话 API 仍返回 `read_only`。
 
-在计划页预览固定的 `group-buy-market` 单元，核对 Core 返回的计划摘要、阻塞项、执行影响和完整计划，随后分别批准、启动。批准后未启动的有效票据可从审批列表重新查看。启动成功后自动打开对应的 Run。重试键仅在当前页面会话的内存中保留；如果在启动结果未知时刷新页面，请先检查已有 Run 和审批列表。
+点「开始分析」预览固定的 `group-buy-market` 单元，核对测试入口、执行影响和阻塞项，需要更多信息时展开「查看计划详情」。点「确认并启动」后，工作台先向 Core 请求审批，收到有效票据才提交启动请求；Core 仍分别保存审批记录并在启动时复核计划。启动成功后在原页看进度，报告生成后自动显示。有效但尚未启动的票据可从「查看待启动的审批」找回。重试键只在当前页面会话的内存中保留；如果在启动结果未知时刷新了页面，请先检查历史报告和待启动的审批。
 
-受管入口不开放暂停、恢复、取消或旧审批接口。旧控制接口可通过 BFF 工厂的 `enable_control=True` 在隔离测试环境联调，不能与受管入口同时开启。
+受管入口隐藏暂停、恢复、取消、独立复核和旧审批按钮。旧控制接口可通过 BFF 工厂的 `enable_control=True` 在隔离测试环境联调，不能与受管入口同时开启。
 
 ## M2 浏览器验收
 
@@ -43,6 +43,6 @@ uv run --locked python -X utf8 web/tests/workbench_fixture.py
 uv run --locked python -X utf8 web/tests/managed_workflow_fixture.py
 ```
 
-测试启动真实的嵌入式只读 Core BFF，使用临时状态目录和仓库内的 Maven 元数据，不运行 Maven、Docker 或模型。覆盖四个页面、一次性入口与浏览器存储、SSE 游标续读、只读边界及报告证据缺口。失败时可用 `$env:WORKBENCH_SCREENSHOT = 'web/dist/workbench-failure.png'` 保存截图。
+测试启动真实的嵌入式只读 Core BFF，使用临时状态目录和仓库内的 Maven 元数据，不运行 Maven、Docker 或模型。覆盖工作台、项目详情、历史报告、一次性入口与浏览器存储、SSE 游标续读、只读边界及报告证据缺口。失败时可用 `$env:WORKBENCH_SCREENSHOT = 'web/dist/workbench-failure.png'` 保存截图。
 
-受管测试使用真实 BFF 路由和模拟 worker 探针，覆盖固定计划、审批、失效、响应丢失后的原键重试以及自动打开 Run。不会启动实验室或调用模型。
+受管测试使用真实 BFF 路由和模拟 worker 探针，覆盖预览、一次确认后的审批与启动、失效、响应丢失后的原键重试以及同页更新进度和报告。不会启动实验室或调用模型。

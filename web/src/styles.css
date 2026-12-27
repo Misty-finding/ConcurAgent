@@ -74,6 +74,18 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .run-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; margin: 0 0 .8rem; color: var(--muted); }
+.project-target { display: flex; flex-wrap: wrap; gap: .25rem .75rem; overflow-wrap: anywhere; }
+.project-target code { color: #e7edf6; }
+.analysis-actions { margin-top: .8rem; }
+.new-analysis { justify-content: flex-end; }
+.history-toolbar { justify-content: space-between; }
+.history-id { margin: .8rem 0; }
+.run-progress, .result-verdict { font-size: 1.1rem; margin: .3rem 0 .55rem; }
+.run-progress strong, .result-verdict strong { color: #e7edf6; }
+.run-identity { margin-bottom: 0; }
+.detail-group { margin-top: .6rem; }
+.detail-group[open] > summary, .detail-group details[open] > summary { margin-bottom: .75rem; }
+.detail-group .run-summary { margin-top: .8rem; }
 .badge { display: inline-block; padding: .12rem .55rem; border: 1px solid transparent; border-radius: 999px; font: .77rem/1.5 var(--mono); }
 .badge.info { color: #73e5d9; background: #133133; border-color: #224e50; }
 .badge.amber { color: #ffcd84; background: #3a2a16; border-color: #63502d; }

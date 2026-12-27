@@ -80,9 +80,9 @@ export function LiveRunPage({ mode, run, stream, refresh, keys }: {
         </table></div>
       </> : <p>尚未接收到已提交事件。</p>}
     </Panel>
+    {control && <>
     <Panel title="Run 控制">
-      <p>{control ? "暂停与恢复记录操作请求；实际状态以持久化 Run 和事件为准。失败后重试会沿用请求键。"
-        : "当前为 read_only，控制操作不可用。"}</p>
+      <p>暂停与恢复记录操作请求；实际状态以持久化 Run 和事件为准。失败后重试会沿用请求键。</p>
       <div className="toolbar">{actionNames.map((action) => <button type="button" key={action}
         disabled={!control || active !== null || !!outcomes[action]} onClick={() => void dispatch(action)}>
         {active === action ? "提交中…" : actions[action]}</button>)}</div>
@@ -94,6 +94,7 @@ export function LiveRunPage({ mode, run, stream, refresh, keys }: {
       {feedback && <Notice>{feedback}</Notice>}
     </Panel>
     <ApprovalForm enabled={control} runId={run.run_id} refresh={refresh} />
+    </>}
   </div>;
 }
 

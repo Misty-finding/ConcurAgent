@@ -9,6 +9,10 @@ import type { WorkflowReportFormat } from "../reportRendering";
 import { Notice, Panel, Status } from "../ui";
 
 const shaPattern = /^[0-9a-f]{64}$/;
+const verdictLabels: Record<string, string> = {
+  confirmed: "已确认问题", not_reproduced: "本次未复现", inconclusive: "无法下结论",
+  partial: "结果不完整", blocked: "试验受阻", blocked_needs_evidence: "缺少执行证据",
+};
 
 function downloadReport(report: WorkflowReport, format: WorkflowReportFormat) {
   const html = format === "html";
@@ -37,8 +41,8 @@ function manifestEntries(raw: string, runId: string): ArtifactRef[] {
     "sha256" in entry && typeof entry.sha256 === "string" && shaPattern.test(entry.sha256));
 }
 
-export function ReportPage({ mode, runId, reportEvent }: {
-  mode: Mode; runId: string; reportEvent?: WorkflowEventEnvelope;
+export function ReportPage({ mode, runId, finished, reportEvent }: {
+  mode: Mode; runId: string; finished: boolean; reportEvent?: WorkflowEventEnvelope;
 }) {
   const [reload, setReload] = useState(0);
   const [shaInput, setShaInput] = useState("");
@@ -64,6 +68,7 @@ export function ReportPage({ mode, runId, reportEvent }: {
   }, [mode, runId, selection]));
 
   const report = reportResult.data;
+  const gaps = [...new Set(report?.gaps ?? [])];
   const artifacts = new Map<string, ArtifactRef>();
   for (const entry of [
     ...(index.data ?? []), ...(report?.trials ?? []).flatMap((item) => item.artifact_refs ?? []),
@@ -80,38 +85,45 @@ export function ReportPage({ mode, runId, reportEvent }: {
   const viewed = !evidence.loading && evidence.data?.sha256 === selection.sha ? evidence.data : null;
 
   return <div className="page-stack">
-    <Panel title="持久化报告">
-      <button type="button" disabled={reportResult.loading} onClick={() => setReload((value) => value + 1)}>刷新报告与回执</button>
+    <Panel title="分析结果">
       {reportResult.error ? <Notice>{reportResult.error instanceof BffError && reportResult.error.code === "report_not_found"
-        ? "BFF 尚未提供该 Run 的持久化报告。" : reportResult.message}</Notice> : !report ? <p>正在读取报告…</p> : <>
+        ? (finished ? "此运行没有已保存的报告，可在运行详情中查看原因。" : "报告尚未生成。生成后会在这里显示。")
+        : reportResult.message}</Notice> : !report ? <p>正在读取报告…</p> : <>
+        <p className="result-verdict"><strong>{verdictLabels[report.verdict] ?? report.verdict}</strong> <Status value={report.verdict} /></p>
         <div role="group" aria-label="下载持久化报告">
           <button type="button" disabled={reportResult.loading} onClick={() => downloadReport(report, "markdown")}>下载 Markdown</button>
           <button type="button" disabled={reportResult.loading} onClick={() => downloadReport(report, "html")}>下载 HTML</button>
         </div>
-        <dl className="facts">
-          <dt>Verdict</dt><dd><Status value={report.verdict} /></dd>
-          <dt>清理状态（报告）</dt><dd><Status value={report.cleanup_state} /></dd>
-          <dt>快照 SHA</dt><dd><code>{report.snapshot_sha256}</code></dd>
-          <dt>预算</dt><dd><code>{report.budget_summary.profile_id}</code> · {report.budget_summary.requests_used} / {report.budget_summary.max_requests} 次 · {report.budget_summary.tokens_used} / {report.budget_summary.max_tokens} Token</dd>
-        </dl>
-        {report.java8_runtime_evidence === false && <Notice><code>java8_runtime_evidence=false</code> · 此报告不提供 Java 8 运行时证据；目标字节码为 Java 8 不等于在 JDK 8 上验证过。</Notice>}
-        {(report.gaps?.length ?? 0) > 0 && <><h3>缺口</h3><ul>{report.gaps?.map((gap, i) => <li key={i}>{gap}</li>)}</ul></>}
-        {(report.trials?.length ?? 0) > 0 && <div className="table-scroll"><table>
-          <thead><tr><th>试验</th><th>模式</th><th>Seed</th><th>状态</th><th>断言</th></tr></thead>
-          <tbody>{report.trials?.map((trial) => <tr key={trial.trial_id}><td><code>{trial.trial_id}</code></td>
-            <td>{trial.mode}</td><td><code>{trial.seed}</code></td><td><Status value={trial.status} /></td>
-            <td>{trial.assertions_passed ? "通过" : "未通过"}</td></tr>)}</tbody>
-        </table></div>}
+        {gaps.length > 0 && <><h3>证据缺口</h3><ul>{gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul></>}
       </>}
-      <h3>持久化环境与清理回执</h3>
-      {environment.message ? <Notice>{environment.message}</Notice> : environment.data ? <>
-        {[...environment.data.environment_bootstrap, ...environment.data.cleanup].length > 0
-          ? <ul>{[...environment.data.environment_bootstrap, ...environment.data.cleanup].map((op) =>
-            <li key={op.op_id}>{op.kind} · <code>{op.op_id}</code> <Status value={op.state} /></li>)}</ul>
-          : <p>暂无环境或清理回执。</p>}
-      </> : <p>正在读取回执…</p>}
+      <details className="detail-group">
+        <summary>查看报告详情与回执</summary>
+        <button type="button" disabled={reportResult.loading} onClick={() => setReload((value) => value + 1)}>刷新报告与回执</button>
+        {report && <>
+          <dl className="facts">
+            <dt>清理状态（报告）</dt><dd><Status value={report.cleanup_state} /></dd>
+            <dt>快照 SHA</dt><dd><code>{report.snapshot_sha256}</code></dd>
+            <dt>预算</dt><dd><code>{report.budget_summary.profile_id}</code> · {report.budget_summary.requests_used} / {report.budget_summary.max_requests} 次 · {report.budget_summary.tokens_used} / {report.budget_summary.max_tokens} Token</dd>
+          </dl>
+          {report.java8_runtime_evidence === false && <Notice><code>java8_runtime_evidence=false</code> · 此报告不提供 Java 8 运行时证据；目标字节码为 Java 8 不等于在 JDK 8 上验证过。</Notice>}
+          {(report.trials?.length ?? 0) > 0 && <div className="table-scroll"><table>
+            <thead><tr><th>试验</th><th>模式</th><th>Seed</th><th>状态</th><th>断言</th></tr></thead>
+            <tbody>{report.trials?.map((trial) => <tr key={trial.trial_id}><td><code>{trial.trial_id}</code></td>
+              <td>{trial.mode}</td><td><code>{trial.seed}</code></td><td><Status value={trial.status} /></td>
+              <td>{trial.assertions_passed ? "通过" : "未通过"}</td></tr>)}</tbody>
+          </table></div>}
+        </>}
+        <h3>持久化环境与清理回执</h3>
+        {environment.message ? <Notice>{environment.message}</Notice> : environment.data ? <>
+          {[...environment.data.environment_bootstrap, ...environment.data.cleanup].length > 0
+            ? <ul>{[...environment.data.environment_bootstrap, ...environment.data.cleanup].map((op) =>
+              <li key={op.op_id}>{op.kind} · <code>{op.op_id}</code> <Status value={op.state} /></li>)}</ul>
+            : <p>暂无环境或清理回执。</p>}
+        </> : <p>正在读取回执…</p>}
+      </details>
     </Panel>
-    <Panel title="Artifact SHA 与证据查看器">
+    <details className="panel detail-group">
+      <summary>查看证据与工件</summary>
       {manifestSha && <p>清单 SHA <code>{manifestSha}</code> <button type="button" onClick={() => showEvidence(manifestSha)}>查看清单</button></p>}
       {index.message && <Notice>无法读取工件清单：{index.message}</Notice>}
       {artifacts.size ? <div className="table-scroll"><table>
@@ -134,19 +146,19 @@ export function ReportPage({ mode, runId, reportEvent }: {
       {viewed && <div className="inset">
         <p><code>{viewed.sha256}</code> · {viewed.size_bytes} 字节</p>
         <pre className="evidence-text">{viewed.text}</pre>
-        <button type="button" disabled={readSources.has(viewed.sha256)} onClick={() => setReadSources((previous) =>
-          new Set(previous).add(viewed.sha256))}>{readSources.has(viewed.sha256) ? "已标记重读" : "标记已重读"}</button>
+        {mode === "control" && <button type="button" disabled={readSources.has(viewed.sha256)} onClick={() => setReadSources((previous) =>
+          new Set(previous).add(viewed.sha256))}>{readSources.has(viewed.sha256) ? "已标记重读" : "标记已重读"}</button>}
       </div>}
-    </Panel>
-    <Panel title="候选与独立复核">
-      {report?.candidates?.map((candidate) => <p key={candidate.candidate_id}>
-        <code>{candidate.candidate_id}</code> · {candidate.claim}</p>)}
-      {report?.reviews?.map((review) => <p key={review.review_id}>
-        <code>{review.candidate_id}</code> · <Status value={review.verdict} /> {review.rationale}</p>)}
-      {mode !== "control" && <p>仅 control 模式允许提交 ReviewConclusion。</p>}
-      {report?.candidates?.length ? <ReviewForm enabled={mode === "control"} runId={runId}
-        candidates={report.candidates} readSources={readSources} showEvidence={showEvidence} /> : <p>暂无候选可复核。</p>}
-    </Panel>
+      {(mode === "control" || !!report?.candidates?.length || !!report?.reviews?.length) && <>
+        <h3>候选与独立复核</h3>
+        {report?.candidates?.map((candidate) => <p key={candidate.candidate_id}>
+          <code>{candidate.candidate_id}</code> · {candidate.claim}</p>)}
+        {report?.reviews?.map((review) => <p key={review.review_id}>
+          <code>{review.candidate_id}</code> · <Status value={review.verdict} /> {review.rationale}</p>)}
+        {mode === "control" && (report?.candidates?.length ? <ReviewForm enabled runId={runId}
+          candidates={report.candidates} readSources={readSources} showEvidence={showEvidence} /> : <p>暂无候选可复核。</p>)}
+      </>}
+    </details>
   </div>;
 }
 

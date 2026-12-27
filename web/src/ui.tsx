@@ -11,6 +11,17 @@ const labels: Record<string, [string, string]> = {
   cancelled: ["cancelled", "neutral"], paused: ["paused", "amber"],
 };
 
+const runProgressLabels: Record<string, string> = {
+  waiting: "待启动", running: "执行中", done: "已完成", completed: "已完成", failed: "执行未成功",
+  blocked: "试验受阻", cleanup_pending: "待确认清理", partial: "部分完成", unknown: "状态待核对",
+  paused: "已暂停", cancelled: "已取消",
+};
+
+export function runProgressLabel(recordStatus: string, workflowStatus?: string | null) {
+  const status = workflowStatus ?? (recordStatus === "running" ? "unknown" : recordStatus);
+  return Object.hasOwn(runProgressLabels, status) ? runProgressLabels[status] : status;
+}
+
 export function Status({ value }: { value: string }) {
   const [label, tone] = Object.hasOwn(labels, value) ? labels[value] : [value, "neutral"];
   return <span className={`badge ${tone}`}>{label}</span>;
