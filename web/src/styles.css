@@ -95,6 +95,25 @@ td pre { min-width: 13rem; margin: .4rem 0; }
 summary { cursor: pointer; color: #6eeadc; }
 .evidence-text { max-height: 35rem; overflow: auto; background: #080d16; border-radius: 6px; padding: .8rem; }
 
+.timeline-activity, .timeline-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .55rem; }
+.timeline-activity strong { color: #e7edf6; }
+.timeline-stages {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  align-items: start; gap: .55rem; list-style: none; padding: 0; margin: .8rem 0;
+}
+.timeline-stages > li { min-width: 0; background: var(--inset); border: 1px solid var(--line); border-radius: 7px; padding: .6rem .7rem; }
+.timeline-stages > li[aria-current="step"] { border-color: var(--teal); }
+.timeline-line h3, .timeline-reason { margin: 0; }
+.timeline-steps { list-style: none; padding: 0; margin: .35rem 0; }
+.timeline-steps li {
+  display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap;
+  gap: .1rem .5rem; padding: .2rem 0; font-size: .88rem;
+}
+.timeline-time, .timeline-traces { color: var(--muted); font-size: .84rem; }
+.timeline-traces { padding-left: 1rem; margin: .3rem 0 0; }
+.timeline-traces li + li { margin-top: .35rem; }
+.workflow-timeline details { margin-top: .35rem; font-size: .84rem; }
+
 @media (max-width: 800px) {
   .connection { margin-left: 0; }
   .grid-three, .rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }

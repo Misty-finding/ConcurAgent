@@ -154,6 +154,41 @@ def test_generic_inventory_explains_maven_configuration_it_cannot_resolve(tmp_pa
     }
 
 
+@pytest.mark.parametrize("main_class", ["example.OtherApplication", "${external.mainClass}"])
+def test_generic_inventory_marks_configured_boot_entry_unverified(
+    tmp_path: Path, main_class: str
+) -> None:
+    plugin = (
+        "<artifactId>spring-boot-maven-plugin</artifactId>"
+        f"<configuration><mainClass>{main_class}</mainClass></configuration>"
+    )
+    boot = f"<plugin><groupId>org.springframework.boot</groupId>{plugin}</plugin>"
+    _write(
+        tmp_path,
+        "pom.xml",
+        "<project><artifactId>reactor</artifactId><modules><module>app</module></modules>"
+        f"<build><pluginManagement><plugins>{boot}</plugins></pluginManagement>"
+        f"<plugins><plugin><groupId>example</groupId>{plugin}</plugin></plugins>"
+        "</build></project>",
+    )
+    _write(
+        tmp_path,
+        "app/pom.xml",
+        f'<project xmlns="http://maven.apache.org/POM/4.0.0"><artifactId>app</artifactId>'
+        f"<build><plugins>{boot}</plugins></build></project>",
+    )
+    entry = "app/src/main/java/Example.java"
+    _write(tmp_path, entry, _BOOT_ENTRY)
+
+    result = GenericMavenAdapter().inventory(tmp_path)
+    (unit,) = result.units
+    assert (unit.startup_module, unit.entrypoint, unit.dynamic_supported) == ("app", entry, False)
+    assert [(gap.code, gap.path, gap.unit_id) for gap in result.gaps] == [
+        ("dynamic_analysis_unsupported", "pom.xml", "reactor"),
+        ("spring_boot_main_class_unverified", "app/pom.xml", "reactor"),
+    ]
+
+
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
 def test_generic_inventory_rejects_dtd_before_entity_expansion(
     tmp_path: Path, encoding: str
@@ -302,7 +337,10 @@ def test_real_suite_inventory_is_read_only() -> None:
         assert unit.unit_id == name and len(unit.module_inventory) >= 2
         assert unit.startup_module == f"{name}-app"
         assert unit.entrypoint == f"{name}-app/src/main/java/cn/bugstack/Application.java"
-        assert {gap.code for gap in result.gaps} == {"dynamic_analysis_unsupported"}
+        assert [(gap.code, gap.path) for gap in result.gaps] == [
+            ("dynamic_analysis_unsupported", "pom.xml"),
+            ("spring_boot_main_class_unverified", f"{name}-app/pom.xml"),
+        ]
         units.append(unit)
     assert dict(units[1].technologies)["java"] == "1.8"
     assert dict(units[1].technologies)["spring-boot"] == "2.7.12"

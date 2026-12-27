@@ -93,7 +93,7 @@ async def _control_store(request: Request, run_id: str) -> AsyncIterator[Workflo
         await db.execute("PRAGMA foreign_keys=ON")
         await db.execute("PRAGMA synchronous=FULL")
         store = WorkflowStore(db)
-        await _run_row(store, run_id)
+        await _run_row(store, run_id, request)
         try:
             yield store
         except RunError as exc:
@@ -249,7 +249,7 @@ async def read_evidence(run_id: str, ref: str, request: Request) -> Evidence:
         raise HTTPException(400, "bad_reference")
     folder: Path = request.app.state.artifacts_dir
     async with _read_store(request) as store:
-        await _run_row(store, run_id)
+        await _run_row(store, run_id, request)
         if not await _artifact_linked(store, folder, run_id, ref):
             raise HTTPException(404, "artifact_not_found")
     text = await _read_artifact(folder, ref, failure="artifact_not_found")

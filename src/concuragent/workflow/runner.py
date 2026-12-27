@@ -36,7 +36,7 @@ from concuragent.storage.workflow import (
     WorkflowStore,
 )
 
-from ._execution import ADAPTER, JDK, BuildSpec, M1aDeps, trace_quality
+from ._execution import ADAPTER, JDK, BuildSpec, M1aDeps, file_digests, trace_quality
 from .report import (
     RECOVERY_LIMIT,
     ArtifactManifest,
@@ -98,19 +98,23 @@ class _Execution:
         self.stage = stage
         limits = next(item for item in self.budget.stages if item.stage is stage)
         result = check_stage_admittance(self.budget, stage, 0, 0, ())
-        await self.event(
-            "stage_admittance",
+        await self.store.admit_stage(
+            self.run_id,
+            _TASK,
+            stage.value,
             result,
-            requests_used=0,
-            tokens_used=0,
-            profile_id=self.budget.profile_id,
-            max_requests=limits.max_requests,
-            max_tokens=limits.max_tokens,
-            max_turns=self.budget.max_turns,
-            wall_time=limits.wall_time_seconds,
-            required_refs=limits.required_refs,
-            degrade_target=limits.degrade_target,
-            **context,
+            dict(
+                requests_used=0,
+                tokens_used=0,
+                profile_id=self.budget.profile_id,
+                max_requests=limits.max_requests,
+                max_tokens=limits.max_tokens,
+                max_turns=self.budget.max_turns,
+                wall_time=limits.wall_time_seconds,
+                required_refs=limits.required_refs,
+                degrade_target=limits.degrade_target,
+                **context,
+            ),
         )
         if result != "allow":
             raise RunError(f"{stage.value}_{result}")
@@ -199,11 +203,7 @@ class _Execution:
         if not unit.dynamic_supported:
             raise RunError("unit_unavailable")
         base_sha = await to_thread(self.deps.prepare_workspace, Path(unit.root_path), work)
-        files = {
-            path.relative_to(work).as_posix(): digest(path.read_bytes())
-            for path in sorted(work.rglob("*"))
-            if path.is_file()
-        }
+        files = await to_thread(file_digests, work)
         manifest = self.text(
             "snapshot-files.json", _json({"source_fingerprint": base_sha, "files": files})
         )
@@ -236,7 +236,8 @@ class _Execution:
     async def build_and_trial(self, work: Path, mode: TrialMode, spec: BuildSpec) -> None:
         await self.admit(BudgetStage.BUILD, mode=mode)
         stage = self.job / mode
-        build_op = await self.begin("build", (mode, spec.model_dump(mode="json"), str(self.job)))
+        summary = spec.model_dump(mode="json", exclude={"observed_jvm_flags"})
+        build_op = await self.begin("build", (mode, summary, str(self.job)))
         try:
             if mode == "parallel":
                 catalog = self.job / "catalog"
@@ -394,7 +395,8 @@ class _Execution:
                 max_tokens=self.budget.global_max_tokens,
             ),
         )
-        report_ref, manifest_ref = persist_report(
+        report_ref, manifest_ref = await to_thread(
+            persist_report,
             self.artifacts_dir,
             report,
             ArtifactManifest(run_id=self.run_id, entries=tuple(self.artifacts)),

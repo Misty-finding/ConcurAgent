@@ -64,7 +64,12 @@ class Server:
     async def __aenter__(self) -> "Server":
         self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0, limit=LIMIT)
         port = self.server.sockets[0].getsockname()[1]
-        publish(self.path, encode({"port": port, "token": self.secret}))
+        try:
+            publish(self.path, encode({"port": port, "token": self.secret}))
+        except BaseException:
+            self.server.close()
+            await self.server.wait_closed()
+            raise
         return self
 
     async def __aexit__(self, *args: object) -> None:

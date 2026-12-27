@@ -305,6 +305,20 @@ class WorkflowStore:
                 run_id, stage, task_id, event_type, status, refs, elapsed_ms
             )
 
+    async def admit_stage(
+        self, run_id: str, task_id: str, stage: str, status: str, refs: Mapping[str, object]
+    ) -> None:
+        async with transaction(self.db):
+            await self._check_owner(run_id)
+            updated = await self.db.execute(
+                """UPDATE run_tasks SET stage=?, updated_at=CURRENT_TIMESTAMP
+                WHERE run_id=? AND task_id=? AND status='running'""",
+                (stage, run_id, task_id),
+            )
+            if updated.rowcount != 1:
+                raise RunError("task_not_running")
+            await self._append_event(run_id, stage, task_id, "stage_admittance", status, refs, 0)
+
     async def _append_event(
         self,
         run_id: str,
@@ -324,10 +338,12 @@ class WorkflowStore:
         )
         return WorkflowEvent(**dict(row))
 
-    async def list_events(self, run_id: str, *, after_seq: int = 0) -> list[WorkflowEvent]:
+    async def list_events(
+        self, run_id: str, *, after_seq: int = 0, limit: int | None = None
+    ) -> list[WorkflowEvent]:
         rows = await self.db.execute_fetchall(
-            "SELECT * FROM workflow_events WHERE run_id=? AND seq>? ORDER BY seq",
-            (run_id, after_seq),
+            "SELECT * FROM workflow_events WHERE run_id=? AND seq>? ORDER BY seq LIMIT ?",
+            (run_id, after_seq, limit if limit is not None else -1),
         )
         return [WorkflowEvent(**dict(row)) for row in rows]
 

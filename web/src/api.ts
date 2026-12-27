@@ -1,4 +1,4 @@
-import type { AnalysisUnit, ReviewConclusion, WorkflowReport } from "./generated/workflow";
+import type { AnalysisUnit, ReviewConclusion, ScenarioContract, WorkflowReport } from "./generated/workflow";
 
 export type Mode = "offline" | "read_only" | "control";
 type Session = { authenticated: true; mode: Exclude<Mode, "offline">; dev_origin: string | null };
@@ -21,6 +21,24 @@ export type SuiteInventory = {
 };
 export type Inspection = ProjectSummary | SuiteInventory;
 
+const managedUnit = "group-buy-market";
+const managedPath = "/api/workflow";
+export type ManagedProject = { root: string; unit_id: typeof managedUnit };
+type ManagedPlan = {
+  workflow: "single-entry-m1a"; root: string; unit: ResolvedUnit;
+  source_fingerprint: string; output_scope_digest: string; runtime_inputs_digest: string;
+  image_id: string; class_major: number; jdk_profile_id: string;
+  environment: { profile: string; healthchecks: string[]; fixture_digest: string; bootstrap_required: boolean };
+  scenario: ScenarioContract;
+  instrumentation_checks: unknown[]; tasks: string[]; approval_action: "execute_m1a";
+  actions: { id: string; impact: string; evidence: string[] }[]; blockers: string[];
+};
+export type ManagedPreview = { plan_digest: string; plan: ManagedPlan };
+export type ManagedApproval = ManagedPreview & {
+  run_id: string; approval_id: string; action: "execute_m1a";
+  status: "approved" | "stale" | "consumed"; expires_at: string;
+};
+
 type Task = {
   run_id: string; task_id: string; kind: string; unit_path: string; stage: string;
   status: "pending" | "running" | "done" | "failed" | "cancelled";
@@ -33,9 +51,36 @@ type Operation = {
   input_hash: string; state: OperationState; result_ref: string | null;
   started_at: string; finished_at: string | null;
 };
-export type Run = {
+export const runKinds = ["legacy", "workflow", "single-entry-m1a"] as const;
+export const runListStatuses = ["running", "waiting", "paused", "completed", "failed", "partial", "cancelled"] as const;
+type RunKind = typeof runKinds[number];
+type RunListStatus = typeof runListStatuses[number];
+
+type RunRecord = {
   run_id: string; root: string; status: string; revision: number; cursor: string;
-  created_at: string; schema_version: number; tasks: Task[]; operations: Operation[];
+  created_at: string; schema_version: number;
+};
+type RunSummary = RunRecord & { kind: RunKind; workflow_status: string | null };
+type RunList = { runs: RunSummary[]; next_before: number | null };
+export type RunFilters = { before?: number; status?: RunListStatus; kind?: RunKind };
+
+type TaskAttempt = {
+  attempt_id: string; run_id: string; task_id: string; attempt_no: number;
+  status: "running" | "done" | "failed" | "cancelled" | "unknown";
+  artifact_ref: string | null; error_code: string | null; started_at: string; finished_at: string | null;
+};
+type StageAdmission = {
+  seq: number; stage: string; task_id: string; ts: string; status: string; mode: string | null;
+};
+export type Run = RunRecord & {
+  tasks: Task[]; operations: Operation[];
+  // Older BFFs serve the record without a workflow snapshot.
+  kind?: RunKind;
+  attempts?: TaskAttempt[];
+  event_cursor?: number;
+  workflow_status?: string | null;
+  current_stage?: string | null;
+  stage_admissions?: StageAdmission[];
 };
 type RunModules = { run_id: string; run_tasks: Task[] };
 type Environment = { run_id: string; environment_bootstrap: Operation[]; cleanup: Operation[] };
@@ -56,7 +101,10 @@ type CancelReport = RecoveryReport & { cleanup_state: "requested" | "cleaning" |
 const errorCodes = new Set([
   "unauthenticated", "csrf_required", "forbidden_host", "forbidden_origin", "invalid_request",
   "artifact_not_found", "run_not_found", "report_not_found", "bad_reference", "project_inspection_failed",
+  "run_scope_not_configured",
   "stale_approval", "unknown_approval", "stale_owner_epoch", "cancel_request_key_conflict",
+  "core_not_ready", "workflow_start_failed", "workflow_source_unavailable", "workflow_plan_unavailable",
+  "workflow_plan_blocked", "workflow_lab_unsettled", "stale_plan", "request_id_conflict", "approval_consumed", "run_busy",
 ]);
 
 export class BffError extends Error {
@@ -105,6 +153,36 @@ const runPath = (id: string) => `/api/runs/${segment(id)}`;
 const keyed = <T>(id: string, action: string, requestKey: string) =>
   post<T>(`${runPath(id)}/${action}`, { request_key: requestKey }, true);
 
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const hex = (value: unknown, length: number) =>
+  typeof value === "string" && value.length === length && /^[0-9a-f]+$/.test(value);
+const strings = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === "string");
+
+function managedPreview(value: unknown, project: ManagedProject): value is ManagedPreview {
+  if (!record(value) || !hex(value.plan_digest, 64) || !record(value.plan)) return false;
+  const plan = value.plan;
+  return plan.workflow === "single-entry-m1a" && plan.root === project.root &&
+    record(plan.unit) && plan.unit.unit_id === project.unit_id && typeof plan.unit.root_path === "string" &&
+    record(plan.environment) && typeof plan.environment.profile === "string" && strings(plan.environment.healthchecks) &&
+    hex(plan.environment.fixture_digest, 64) && typeof plan.environment.bootstrap_required === "boolean" &&
+    record(plan.scenario) && typeof plan.scenario.entry === "string" &&
+    plan.approval_action === "execute_m1a" && strings(plan.tasks) && strings(plan.blockers) &&
+    hex(plan.source_fingerprint, 64) && hex(plan.output_scope_digest, 64) && hex(plan.runtime_inputs_digest, 64) &&
+    typeof plan.image_id === "string" && typeof plan.jdk_profile_id === "string" && Number.isInteger(plan.class_major) &&
+    Array.isArray(plan.instrumentation_checks) && Array.isArray(plan.actions) && plan.actions.length > 0 &&
+    plan.actions.every((action) => record(action) && typeof action.id === "string" &&
+      typeof action.impact === "string" && strings(action.evidence));
+}
+
+function managedApproval(value: unknown, project: ManagedProject): ManagedApproval {
+  if (!record(value) || !hex(value.run_id, 32) || !hex(value.approval_id, 32) ||
+      value.action !== "execute_m1a" || (value.status !== "approved" && value.status !== "stale" && value.status !== "consumed") ||
+      typeof value.expires_at !== "string" || !Number.isFinite(Date.parse(value.expires_at)) ||
+      !managedPreview(value, project) || value.plan.blockers.length) throw new BffError(502);
+  return value as ManagedApproval;
+}
+
 export const api = {
   async session(signal?: AbortSignal): Promise<Session> {
     try {
@@ -119,8 +197,71 @@ export const api = {
       throw error;
     }
   },
+  async managedProject(signal: AbortSignal): Promise<ManagedProject | null> {
+    try {
+      const project = await json<unknown>(`${managedPath}/project`, { signal });
+      if (!record(project) || typeof project.root !== "string" || !project.root || project.unit_id !== managedUnit) {
+        throw new BffError(502);
+      }
+      return { root: project.root, unit_id: managedUnit };
+    } catch (error) {
+      if (error instanceof BffError && error.status === 404) return null;
+      throw error;
+    }
+  },
+  async managedPlan(project: ManagedProject): Promise<ManagedPreview> {
+    const plan = await post<unknown>(`${managedPath}/plan`, { unit_id: managedUnit }, false);
+    if (!managedPreview(plan, project)) throw new BffError(502);
+    return plan;
+  },
+  async managedApprovals(project: ManagedProject, signal: AbortSignal): Promise<ManagedApproval[]> {
+    const list = await json<unknown>(`${managedPath}/approvals`, { signal });
+    if (!Array.isArray(list) || list.length > 25) throw new BffError(502);
+    return list.map((item) => managedApproval(item, project));
+  },
+  async managedApproval(project: ManagedProject, id: string): Promise<ManagedApproval> {
+    if (!hex(id, 32)) throw new BffError(400, "bad_reference");
+    const approval = managedApproval(await json<unknown>(`${managedPath}/approvals/${id}`), project);
+    if (approval.run_id !== id) throw new BffError(502);
+    return approval;
+  },
+  async approveManagedPlan(project: ManagedProject, preview: ManagedPreview, key: string): Promise<ManagedApproval> {
+    const approval = managedApproval(await post<unknown>(`${managedPath}/approvals`, {
+      plan_digest: preview.plan_digest, request_id: key,
+    }, false), project);
+    if (approval.plan_digest !== preview.plan_digest) throw new BffError(502);
+    return approval;
+  },
+  async startManagedRun(approval: ManagedApproval, key: string): Promise<{ run_id: string; replayed: boolean }> {
+    if (!hex(approval.run_id, 32)) throw new BffError(400, "bad_reference");
+    const started = await post<unknown>(`${managedPath}/runs/${approval.run_id}/start`, {
+      plan_digest: approval.plan_digest, approval_id: approval.approval_id, request_id: key,
+    }, false);
+    if (!record(started) || started.run_id !== approval.run_id || typeof started.replayed !== "boolean") {
+      throw new BffError(502);
+    }
+    return { run_id: approval.run_id, replayed: started.replayed };
+  },
   inspect: (path: string, suite: boolean) => post<Inspection>("/api/projects/inspect", { path, suite }, false),
-  run: (id: string, signal?: AbortSignal) => json<Run>(runPath(id), { signal }),
+  async runs({ before, status, kind }: RunFilters, signal?: AbortSignal): Promise<RunList> {
+    const limit = 25;
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (before !== undefined) params.set("before", String(before));
+    if (status) params.set("status", status);
+    if (kind) params.set("kind", kind);
+    const page = await json<RunList>(`/api/runs?${params}`, { signal });
+    const next = page.next_before;
+    if (!Array.isArray(page.runs) || page.runs.length > limit || (next !== null &&
+        (!Number.isSafeInteger(next) || next < 1 || (before !== undefined && next >= before)))) {
+      throw new BffError(502);
+    }
+    return page;
+  },
+  async run(id: string, signal?: AbortSignal): Promise<Run> {
+    const run = await json<Run>(runPath(id), { signal });
+    if (run.run_id !== id) throw new BffError(502);
+    return run;
+  },
   modules: (id: string, signal?: AbortSignal) => json<RunModules>(`${runPath(id)}/modules`, { signal }),
   events: (id: string, afterSeq: number) => new EventSource(`${runPath(id)}/events?after_seq=${afterSeq}&named=false`),
   report: (id: string, signal?: AbortSignal) => json<WorkflowReport>(`${runPath(id)}/report`, { signal }),

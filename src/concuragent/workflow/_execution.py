@@ -15,12 +15,21 @@ from concuragent.domains.concurrency.business import maven
 from concuragent.domains.concurrency.business.oracle import Observation
 from concuragent.projects.adapter import BuildBundle, TrialMode
 from concuragent.projects.group_buy import GroupBuySuiteAdapter
+from concuragent.storage.artifacts import digest
 from concuragent.storage.workflow import WorkflowStore
 
 from .environment import EnvironmentReceipt, LabProbeResult, bootstrap_lab, probe_capabilities
 
 ADAPTER = GroupBuySuiteAdapter()
 JDK = jdk17_bytecode8_profile()
+
+
+def file_digests(work: Path) -> dict[str, str]:
+    return {
+        path.relative_to(work).as_posix(): digest(path.read_bytes())
+        for path in sorted(work.rglob("*"))
+        if path.is_file()
+    }
 
 
 class BuildSpec(WorkflowModel):

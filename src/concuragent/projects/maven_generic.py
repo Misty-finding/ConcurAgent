@@ -15,6 +15,7 @@ from .adapter import InventoryGap, ModuleInventory, ResolvedAnalysisUnit
 
 _POM_NAMESPACE = "{http://maven.apache.org/POM/4.0.0}"
 _BOOT_PARENT = ("org.springframework.boot", "spring-boot-starter-parent")
+_BOOT_PLUGIN = ("org.springframework.boot", "spring-boot-maven-plugin")
 _JAVA_NON_CODE = re.compile(
     r'""".*?"""|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*.*?\*/', re.S
 )
@@ -37,6 +38,14 @@ def _pom(root: Path, path: str) -> Element:
 
 def _value(pom: Element, name: str) -> str:
     return (pom.findtext(name) or "").strip()
+
+
+def _declares_boot_main_class(pom: Element) -> bool:
+    return any(
+        (_value(plugin, "groupId"), _value(plugin, "artifactId")) == _BOOT_PLUGIN
+        and plugin.find("configuration/mainClass") is not None
+        for plugin in pom.findall("build/plugins/plugin")
+    )
 
 
 def _module_path(pom_dir: Path, declaration: str) -> Path | None:
@@ -133,9 +142,12 @@ class GenericMavenAdapter:
         while queue:
             module = queue.popleft()
             descriptor = (module / build_file).as_posix()
-            if poms[module].find("profiles/profile/modules/module") is not None:
+            descriptor_pom = poms[module]
+            if descriptor_pom.find("profiles/profile/modules/module") is not None:
                 gaps.append(("maven_profile_modules_unsupported", descriptor))
-            for node in poms[module].findall("modules/module"):
+            if _declares_boot_main_class(descriptor_pom):
+                gaps.append(("spring_boot_main_class_unverified", descriptor))
+            for node in descriptor_pom.findall("modules/module"):
                 child = _module_path(module, (node.text or "").strip())
                 if child is None or child in seen:
                     gaps.append(("invalid_maven_module", descriptor))

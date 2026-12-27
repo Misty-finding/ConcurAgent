@@ -2,11 +2,31 @@ import { useCallback, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, BffError, errorText } from "../api";
 import type { Evidence, Mode } from "../api";
-import type { ArtifactRef, Candidate, ReviewConclusion, WorkflowEventEnvelope } from "../generated/workflow";
+import type { ArtifactRef, Candidate, ReviewConclusion, WorkflowEventEnvelope, WorkflowReport } from "../generated/workflow";
 import { parseRefs, useLoad } from "../hooks";
+import { renderWorkflowReport } from "../reportRendering";
+import type { WorkflowReportFormat } from "../reportRendering";
 import { Notice, Panel, Status } from "../ui";
 
 const shaPattern = /^[0-9a-f]{64}$/;
+
+function downloadReport(report: WorkflowReport, format: WorkflowReportFormat) {
+  const html = format === "html";
+  const blob = new Blob([renderWorkflowReport(report, format)], {
+    type: html ? "text/html;charset=utf-8" : "text/markdown;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = html ? "workflow-report.html" : "workflow-report.md";
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  }
+}
 
 function manifestEntries(raw: string, runId: string): ArtifactRef[] {
   const data: unknown = JSON.parse(raw);
@@ -64,6 +84,10 @@ export function ReportPage({ mode, runId, reportEvent }: {
       <button type="button" disabled={reportResult.loading} onClick={() => setReload((value) => value + 1)}>刷新报告与回执</button>
       {reportResult.error ? <Notice>{reportResult.error instanceof BffError && reportResult.error.code === "report_not_found"
         ? "BFF 尚未提供该 Run 的持久化报告。" : reportResult.message}</Notice> : !report ? <p>正在读取报告…</p> : <>
+        <div role="group" aria-label="下载持久化报告">
+          <button type="button" disabled={reportResult.loading} onClick={() => downloadReport(report, "markdown")}>下载 Markdown</button>
+          <button type="button" disabled={reportResult.loading} onClick={() => downloadReport(report, "html")}>下载 HTML</button>
+        </div>
         <dl className="facts">
           <dt>Verdict</dt><dd><Status value={report.verdict} /></dd>
           <dt>清理状态（报告）</dt><dd><Status value={report.cleanup_state} /></dd>

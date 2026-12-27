@@ -13,16 +13,23 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from concuragent.app.agent_cli import AGENT_COMMANDS, agent_command, register_agent
+from concuragent.app.workflow_cli import (
+    WORKFLOW_COMMAND,
+    register_workflow,
+    reject_workflow_resume,
+    workflow_command,
+)
 from concuragent.config.profile import profile
 from concuragent.contracts.plan import Plan
 from concuragent.contracts.run import RunError
 from concuragent.contracts.tools import ReadError
 from concuragent.reports.session import query, recent, render_session
-from concuragent.runtime.session import NODES, create_run, execute
+from concuragent.runtime.session import NODES, create_run, execute, run_folder
 
 
 def register(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     register_agent(commands)
+    register_workflow(commands)
     for name, description in {
         "run": "在独立副本运行 JSON 计划",
         "resume": "从上次检查点继续",
@@ -70,12 +77,16 @@ def load_plan(path: Path) -> Plan:
 
 async def dispatch(args: argparse.Namespace) -> int:
     home = (args.state_dir or default_home()).resolve()
+    if args.command == WORKFLOW_COMMAND:
+        return await workflow_command(home, args)
     if args.command in AGENT_COMMANDS:
         data = await agent_command(home, args)
         print(render_session(data, args.json))
         return int(data.get("status") in {"failed", "partial", "cancelled"})
     if args.command == "resume":
         profile(args.profile)
+        run_folder(home, args.run_id)
+        await reject_workflow_resume(home, args.run_id)
     if args.command == "runs":
         print(render_session(await recent(home), args.json))
         return 0

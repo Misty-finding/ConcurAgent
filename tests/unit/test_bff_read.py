@@ -328,6 +328,8 @@ async def test_sse_resume(client: AsyncClient, tmp_path: Path) -> None:
     assert all(row[1] == "event: stage" for row in events)
     replay = await client.get(url, params={"after_seq": 1}, headers={"Last-Event-ID": "2"})
     assert frames(replay) == frames(resumed)
+    browser = await client.get(url, params={"after_seq": 2, "named": "false"})
+    assert browser.text == resumed.text.replace("event: stage\n", "")
     assert (await client.get(url, params={"after_seq": 4})).text == ""
     assert (await client.get(url, params={"after_seq": -1})).status_code == 422
 

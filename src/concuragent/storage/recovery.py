@@ -64,6 +64,7 @@ async def claim_lease(
     *,
     lease_until: datetime,
     now: datetime | None = None,
+    expected_epoch: int | None = None,
 ) -> RunLease:
     """Allocate a new epoch and fence the previous owner, if any."""
     until = _timestamp(lease_until)
@@ -71,6 +72,12 @@ async def claim_lease(
         stamp = _timestamp(now or store.clock())
         if not owner_id or until <= stamp:
             raise RunError("invalid_lease")
+        if expected_epoch is not None:
+            current = await store._one(
+                "SELECT owner_epoch FROM run_leases WHERE run_id=?", (run_id,)
+            )
+            if (current["owner_epoch"] if current else 0) != expected_epoch:
+                raise RunError("lease_busy")
         row = await store._one(
             """INSERT INTO run_leases(run_id,owner_id,owner_epoch,lease_until,updated_at)
             VALUES(?,?,1,?,?)

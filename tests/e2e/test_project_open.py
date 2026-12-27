@@ -1,11 +1,14 @@
 """Opening a project from demo must not start chat or touch the chat root."""
 
 import asyncio
+from contextlib import suppress
 from pathlib import Path
 from threading import Event
 
 import pytest
-from textual.widgets import Input, RichLog, Static
+from textual.pilot import Pilot
+from textual.widgets import Button, Input, RichLog, Static
+from textual.worker import WorkerCancelled
 
 from concuragent.app.daemon import Core
 from concuragent.model.demo import offline
@@ -15,6 +18,24 @@ from concuragent.ui import project_screen
 from concuragent.ui.app import ConcurApp
 
 MINI = Path(__file__).resolve().parents[2] / "examples/mini"
+
+
+async def _wait_for_button(pilot: Pilot[None], screen_id: str, selector: str) -> Button:
+    # The screen can be current and mounted before Pilot has coordinates for its buttons.
+    try:
+        async with asyncio.timeout(4):
+            while True:
+                screen = pilot.app.screen
+                if screen.id == screen_id:
+                    for button in screen.query(selector).results(Button):
+                        if button.region and not button.disabled:
+                            return button
+                await pilot.pause()
+    except TimeoutError:
+        pytest.fail(
+            f"{selector} did not become ready on {screen_id}; current: {pilot.app.screen.id}",
+            pytrace=False,
+        )
 
 
 @pytest.mark.parametrize("path", [r"D:\develop\xjtu-lab-booking"])
@@ -59,51 +80,51 @@ async def test_project_switch_ignores_late_read_and_uses_actual_pom(tmp_path, mo
             "</properties></project>",
             encoding="utf8",
         )
-    entered, release = Event(), Event()
+    entered, release, finished = Event(), Event(), Event()
     real = project_screen.inspect_selected
 
     def controlled(path):
-        if path == a:
-            entered.set()
-            assert release.wait(5)
-        return real(path)
+        if path != a:
+            return real(path)
+        entered.set()
+        assert release.wait(5)
+        result = real(path)
+        finished.set()
+        return result
 
     monkeypatch.setattr(project_screen, "inspect_selected", controlled)
     async with Server(tmp_path, core.dispatch):
         app = ConcurApp(tmp_path)
-        try:
-            async with app.run_test(size=(115, 35)) as pilot:
+        async with app.run_test(size=(115, 35)) as pilot:
+            try:
                 await pilot.press("f3")
+                confirm = await _wait_for_button(pilot, "project-confirm", "#confirm")
                 app.screen.query_one("#local-path", Input).value = str(a)
-                await pilot.click("#confirm")
+                assert await pilot.click(confirm)
                 assert await asyncio.to_thread(entered.wait, 4)
-                for _ in range(20):
-                    if app.screen.id == "project-workbench":
-                        break
-                    await pilot.pause(0.05)
-                await pilot.click("#switch-project")
-                for _ in range(40):
-                    if app.screen.id == "project-confirm":
-                        await pilot.pause(0.05)
-                        break
-                    await pilot.pause(0.05)
+                (late_worker,) = (worker for worker in app.workers if worker.group == "inspection")
+                switch = await _wait_for_button(pilot, "project-workbench", "#switch-project")
+                assert await pilot.click(switch)
+                confirm = await _wait_for_button(pilot, "project-confirm", "#confirm")
                 assert app.screen.id == "project-confirm"
                 app.screen.query_one("#local-path", Input).value = str(b)
-                await pilot.click("#confirm")
-                for _ in range(40):
-                    if app.screen.id == "project-workbench":
-                        await pilot.pause(0.05)
-                        break
-                    await pilot.pause(0.05)
+                assert await pilot.click(confirm)
+                await _wait_for_button(pilot, "project-workbench", "#project-materials")
                 assert app.screen.id == "project-workbench"
-                await app.workers.wait_for_complete()
+                summary = app.screen.query_one("#project-summary", Static)
+                assert str(b) in str(summary.content)
+                assert not finished.is_set()
+
+                # Cancelling the Textual worker does not stop its underlying file read.
                 release.set()
-                await pilot.pause()
+                assert await asyncio.to_thread(finished.wait, 4)
+                with suppress(WorkerCancelled):
+                    await late_worker.wait()
                 actual = str(app.screen.query_one("#project-summary", Static).content)
                 assert str(b) in actual and "Java：17" in actual and str(a) not in actual
                 assert "本次未执行动态测试" in actual and not app.ticket and not app.key
-        finally:
-            release.set()
+            finally:
+                release.set()
     async with database(tmp_path) as db:
         for table in ("runs", "jobs", "model_calls"):
             assert not await db.execute_fetchall(f"SELECT 1 FROM {table}")

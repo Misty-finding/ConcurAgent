@@ -2,12 +2,22 @@
 
 import asyncio
 import json
+from contextlib import AsyncExitStack
 from pathlib import Path
 from uuid import uuid4
 
+from concuragent.api.auth import BffConfig
+from concuragent.api.service import serve_bff
 from concuragent.app.control import approve, cancel, sessions
 from concuragent.app.intake_rpc import IntakeRPC
 from concuragent.app.intake_service import Planner
+from concuragent.app.workflow_browser import BrowserWorkflow
+from concuragent.app.workflow_service import (
+    ManagedWorkflow,
+    WorkflowConfig,
+    validate_outputs,
+    wait_quiescent,
+)
 from concuragent.contracts.agent import AgentSpec
 from concuragent.contracts.run import RunError
 from concuragent.model.responses import Responses
@@ -19,6 +29,20 @@ from concuragent.storage.db import database
 from concuragent.storage.jobs import JobStore
 from concuragent.storage.lock import writer
 from concuragent.transport.rpc import Data, Server
+from concuragent.workflow import M1aDeps
+from concuragent.workflow.startup import recover_workflow_runs
+
+_WORK_MUTATIONS = {
+    "run.start",
+    "run.resume",
+    "run.cancel",
+    "approval.resolve",
+    "intake.preview",
+    "intake.submit",
+    "intake.advance",
+    "intake.decide",
+    "intake.cancel",
+}
 
 
 class Core:
@@ -35,6 +59,8 @@ class Core:
         intake_root: Path | None = None,
         intake_execute: bool = False,
         intake_model: bool = False,
+        workflow: WorkflowConfig | None = None,
+        workflow_deps: M1aDeps | None = None,
     ) -> None:
         self.home = home
         self.root = root.resolve()
@@ -47,7 +73,12 @@ class Core:
         self.stream: dict[str, str] = {}
         self.errors: dict[str, str] = {}
         self.lock = asyncio.Lock()
+        self._admission = asyncio.Lock()
         self.ready = asyncio.Event()
+        self._inflight: set[asyncio.Task[None]] = set()
+        self.workflow = (
+            ManagedWorkflow(home, self.root, workflow, workflow_deps) if workflow else None
+        )
         if intake_model and (not intake_execute or url == "https://offline.invalid"):
             raise RunError("intake_requires_explicit_model")
         self.intake = (
@@ -97,6 +128,26 @@ class Core:
             raise RunError("profile_mismatch")
 
     async def dispatch(self, method: str, p: Data) -> Data:
+        if method == "workflow.start":
+            if self.workflow is None:
+                raise RunError("workflow_start_disabled")
+            async with self._admission:
+                if not self.ready.is_set():
+                    raise RunError("core_not_ready")
+                return await self.workflow.start(p, legacy_busy=self._legacy_busy())
+        if self.workflow is not None and method in _WORK_MUTATIONS:
+            async with self._admission:
+                if self.workflow.active:
+                    raise RunError("run_busy")
+                # Some legacy RPCs execute work before replying. A socket timeout
+                # must not release the admission gate while that work still runs.
+                return await wait_quiescent(asyncio.create_task(self._dispatch(method, p)))
+        return await self._dispatch(method, p)
+
+    def _legacy_busy(self) -> bool:
+        return bool(self.pending or (self.intake and self.intake.pending))
+
+    async def _dispatch(self, method: str, p: Data) -> Data:
         if method.startswith("intake."):
             if self.intake is None:
                 raise RunError("registered_samples_not_configured")
@@ -113,6 +164,7 @@ class Core:
                     "local_inventory": True,
                     "registered_preview": self.intake is not None,
                     "registered_execution": bool(self.intake and self.intake.execution),
+                    "workflow_start": self.workflow is not None,
                 },
                 **(self.intake.info() if self.intake else {"registered_modules": []}),
             }
@@ -201,13 +253,93 @@ class Core:
             return await query(self.home, key)
         raise RunError("method_not_found")
 
-    async def serve(self, stop: asyncio.Event) -> None:
+    async def _served_dispatch(self, method: str, params: Data) -> Data:
+        if not self.ready.is_set():
+            raise RunError("core_not_ready")
+        task = asyncio.current_task()
+        assert task is not None
+        self._inflight.add(task)
+        try:
+            return await self.dispatch(method, params)
+        finally:
+            self._inflight.discard(task)
+
+    async def _shutdown(self, listeners: AsyncExitStack) -> None:
+        try:
+            await listeners.aclose()
+        finally:
+            # An admitted RPC may still be registering its job. Drain those before
+            # taking the worker snapshot, and do not cancel threads or subprocess waits.
+            await asyncio.gather(*self._inflight, return_exceptions=True)
+            # A browser request may have disconnected during protected admission.
+            # Wait for its gate before taking the final worker snapshot.
+            async with self._admission:
+                pass
+            tasks = list(self.pending.values())
+            if self.intake:
+                tasks.extend(self.intake.pending.values())
+            if self.workflow and self.workflow.task is not None:
+                tasks.append(self.workflow.task)
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def serve(
+        self,
+        stop: asyncio.Event,
+        *,
+        bff: BffConfig | None = None,
+        bff_dist: Path | None = None,
+        bff_artifacts: Path | None = None,
+        bff_managed_m1a: bool = False,
+    ) -> None:
+        if bff_managed_m1a and (bff is None or self.workflow is None):
+            raise RunError("managed_m1a_requires_bff_and_workflow_config")
+        browser_workflow = (
+            BrowserWorkflow(self.workflow, self._admission, self.ready, self._legacy_busy)
+            if bff_managed_m1a and self.workflow is not None
+            else None
+        )
         directory = self.home / "service"
+        artifacts = (bff_artifacts or self.home / "artifacts").resolve()
+        if self.workflow:
+            await validate_outputs(self.home, self.root, artifacts, self.home / "runs")
         await asyncio.to_thread(directory.mkdir, mode=0o700, parents=True, exist_ok=True)
         with writer(directory):
-            async with Server(self.home, self.dispatch):
+            if self.workflow:
+                self.workflow.artifacts = artifacts
+            if bff is not None:
+                (self.home / "bff.json").unlink(missing_ok=True)
+                if (self.home / "state.sqlite3").is_file():
+                    # The read-only connections cannot upgrade an older state directory.
+                    async with database(self.home):
+                        pass
+            await recover_workflow_runs(self.home, self.root)
+            listeners = AsyncExitStack()
+            browser = None
+            try:
+                browser = (
+                    await listeners.enter_async_context(
+                        serve_bff(
+                            self.home,
+                            bff,
+                            run_root=self.root,
+                            dist=bff_dist,
+                            artifacts_dir=bff_artifacts,
+                            browser_workflow=browser_workflow,
+                        )
+                    )
+                    if bff is not None
+                    else None
+                )
+                await listeners.enter_async_context(Server(self.home, self._served_dispatch))
+                if browser is not None:
+                    browser.publish()
                 self.ready.set()
-                await stop.wait()
-            await asyncio.gather(*list(self.pending.values()))
-            if self.intake:
-                await asyncio.gather(*list(self.intake.pending.values()))
+                if browser is None:
+                    await stop.wait()
+                else:
+                    await browser.wait_for_stop(stop)
+            finally:
+                self.ready.clear()
+                if browser is not None:
+                    browser.stop()
+                await wait_quiescent(asyncio.create_task(self._shutdown(listeners)))

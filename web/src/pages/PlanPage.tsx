@@ -2,7 +2,9 @@ import { useCallback } from "react";
 import budgets from "../../../configs/workflow/budget-profiles.json";
 import jdkProfiles from "../../../configs/workflow/jdk-profiles.json";
 import { api } from "../api";
-import type { Inspection } from "../api";
+import type { Inspection, ManagedProject } from "../api";
+import { EnvironmentPanel } from "../components/EnvironmentPanel";
+import { ManagedWorkflowPanel } from "../components/ManagedWorkflowPanel";
 import { useLoad } from "../hooks";
 import { Notice, Panel, Status } from "../ui";
 
@@ -16,8 +18,9 @@ const steps = [
 ];
 const count = (value: number) => value.toLocaleString("en-US");
 
-export function PlanPage({ inspection, runId, connected }: {
+export function PlanPage({ inspection, runId, connected, managedProject, availability, active, onOpenRun }: {
   inspection: Inspection | null; runId: string; connected: boolean;
+  managedProject: ManagedProject | null; availability: string; active: boolean; onOpenRun: (id: string) => void;
 }) {
   const load = useCallback((signal: AbortSignal) => connected && runId
     ? api.modules(runId, signal) : Promise.resolve(null), [connected, runId]);
@@ -31,6 +34,7 @@ export function PlanPage({ inspection, runId, connected }: {
       module: module.value, path: module.path, detail: module.basis })));
 
   return <div className="page-stack">
+    <ManagedWorkflowPanel project={managedProject} availability={availability} active={active} onOpenRun={onOpenRun} />
     <Panel title="11 步工作流">
       <p><Status value="plan-only" /> 此处展示固定计划，不代表任一步已执行。</p>
       <ol className="rail">{steps.map(([title, detail], index) => <li key={title}>
@@ -53,6 +57,7 @@ export function PlanPage({ inspection, runId, connected }: {
         </table></div> : <p>{modules.loading ? "正在读取任务…" : "暂无持久化任务。"}</p>}
       </>}
     </Panel>
+    <EnvironmentPanel runId={runId} connected={connected} />
     <Panel title="模型预算硬闸门">
       <div className="grid-two">{budgets.map((budget) => <div className="inset" key={budget.profile_id}>
         <h3><code>{budget.profile_id}</code></h3>

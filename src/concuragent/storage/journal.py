@@ -31,13 +31,28 @@ class Journal:
     db: aiosqlite.Connection
     id: str
 
-    async def create(self, root: Path, plan: str, frame: str, tokens: int, turns: int) -> None:
+    async def create(
+        self,
+        root: Path,
+        plan: str,
+        frame: str,
+        tokens: int,
+        turns: int,
+        *,
+        workflow_version: int | None = None,
+        initial_cursor: str = "R01",
+    ) -> None:
         async with transaction(self.db):
             await self.db.execute(
-                "INSERT INTO runs(id,root,plan,status,cursor,frame) VALUES(?,?,?,'running','R01',?)",
-                (self.id, str(root), plan, frame),
+                "INSERT INTO runs(id,root,plan,status,cursor,frame) VALUES(?,?,?,'running',?,?)",
+                (self.id, str(root), plan, initial_cursor, frame),
             )
             await self.db.execute("INSERT INTO pools VALUES (?,?,?)", (self.id, tokens, turns))
+            if workflow_version is not None:
+                await self.db.execute(
+                    "INSERT INTO workflow_schema_meta(run_id,schema_version) VALUES(?,?)",
+                    (self.id, workflow_version),
+                )
 
     async def load(self) -> aiosqlite.Row:
         async with self.db.execute("SELECT * FROM runs WHERE id=?", (self.id,)) as cursor:

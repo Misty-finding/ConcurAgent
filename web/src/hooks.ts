@@ -28,16 +28,6 @@ export function parseRefs(refs: string): Record<string, unknown> {
   return {};
 }
 
-// Older BFFs ignore named=false and emit named events. EventSource has no wildcard listener.
-const legacyEventTypes = [
-  "stage_admittance", "environment_bootstrap", "environment_bootstrap_replay", "environment_ready",
-  "workspace_prepared", "preflight", "instrumented", "build", "app_launch", "fixture_reset", "worker_trial",
-  "trial_result", "rapid", "report_persisted", "cleanup", "attempt_recovered", "operation_reconciled",
-  "operation_skipped", "operation_requires_reconcile", "cleanup_claimed", "cleanup_deferred", "cleanup_finished",
-  "cancel_requested", "cancel_state", "approval_decision", "pause_requested", "resume_requested",
-  "reconcile_completed", "review_conclusion",
-];
-
 type StreamState = {
   phase: "idle" | "connecting" | "connected" | "waiting" | "interrupted";
   cursor: number;
@@ -89,7 +79,6 @@ export function useRunEvents(id: string, enabled: boolean): StreamState {
         }));
       };
       stream.onmessage = onEvent;
-      legacyEventTypes.forEach((type) => stream.addEventListener(type, onEvent as EventListener));
       stream.onerror = () => {
         stream.close();
         setState((current) => ({ ...current, phase: opened ? "waiting" : "interrupted" }));

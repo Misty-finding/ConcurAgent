@@ -20,7 +20,16 @@ from concuragent.contracts.workflow import WorkflowReport
 from concuragent.projects.adapter import ModuleInventory
 from concuragent.projects.group_buy import GroupBuySuiteAdapter
 from concuragent.storage.artifacts import get
-from concuragent.storage.workflow import OperationReceipt, Task, WorkflowStore
+from concuragent.storage.workflow import OperationReceipt, Task, TaskAttempt, WorkflowStore
+from concuragent.storage.workflow_view import (
+    RunKind,
+    RunStatus,
+    StageAdmission,
+    list_attempts,
+    list_runs,
+    list_stage_admissions,
+    read_run,
+)
 from concuragent.workflow.report import ArtifactManifest
 
 from .auth import BffConfig, require_session
@@ -45,7 +54,7 @@ class SessionInfo(BaseModel):
     dev_origin: str | None
 
 
-class RunMetadata(BaseModel):
+class RunSummary(BaseModel):
     run_id: str
     root: str
     status: str
@@ -53,8 +62,22 @@ class RunMetadata(BaseModel):
     cursor: str
     created_at: str
     schema_version: int
+    kind: RunKind
+    workflow_status: str | None
+
+
+class RunPage(BaseModel):
+    runs: list[RunSummary]
+    next_before: int | None = None
+
+
+class RunMetadata(RunSummary):
     tasks: list[Task]
+    attempts: list[TaskAttempt]
     operations: list[OperationReceipt]
+    event_cursor: int
+    current_stage: str | None
+    stage_admissions: list[StageAdmission]
 
 
 class RunModules(BaseModel):
@@ -81,11 +104,9 @@ async def _read_store(request: Request) -> AsyncIterator[WorkflowStore]:
         yield WorkflowStore(db)
 
 
-async def _run_row(store: WorkflowStore, run_id: str) -> aiosqlite.Row:
-    async with store.db.execute(
-        "SELECT root, status, revision, cursor, created_at FROM runs WHERE id=?", (run_id,)
-    ) as cursor:
-        row = await cursor.fetchone()
+async def _run_row(store: WorkflowStore, run_id: str, request: Request) -> aiosqlite.Row:
+    root: Path | None = request.app.state.run_root
+    row = await read_run(store, run_id, str(root) if root is not None else None)
     if row is None:
         raise HTTPException(404, "run_not_found")
     return row
@@ -118,20 +139,54 @@ def inspect_project(body: InspectRequest) -> ProjectSummary | ModuleInventory:
 @router.get("/runs/{run_id}")
 async def run_detail(run_id: str, request: Request) -> RunMetadata:
     async with _read_store(request) as store:
-        row = await _run_row(store, run_id)
-        return RunMetadata(
-            run_id=run_id,
-            **dict(row),
-            schema_version=await store.get_schema_version(run_id),
-            tasks=await store.list_tasks(run_id),
-            operations=await store.list_operations(run_id),
+        row = await _run_row(store, run_id, request)
+        attempts = await list_attempts(store, run_id)
+        operations = await store.list_operations(run_id)
+        stages = await list_stage_admissions(store, run_id)
+        latest = await store._one(
+            "SELECT seq FROM workflow_events WHERE run_id=? ORDER BY seq DESC LIMIT 1", (run_id,)
         )
+        return RunMetadata(
+            **dict(row),
+            tasks=await store.list_tasks(run_id),
+            attempts=attempts,
+            operations=operations,
+            event_cursor=latest["seq"] if latest is not None else 0,
+            current_stage=(
+                stages[-1].stage if stages and row["workflow_status"] == "running" else None
+            ),
+            stage_admissions=stages,
+        )
+
+
+@router.get("/runs")
+async def run_list(
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    before: Annotated[int | None, Query(ge=1, le=_MAX_SEQ)] = None,
+    status: RunStatus | None = None,
+    kind: RunKind | None = None,
+) -> RunPage:
+    root: Path | None = request.app.state.run_root
+    if root is None:
+        raise HTTPException(404, "run_scope_not_configured")
+    if not await to_thread((request.app.state.home / "state.sqlite3").is_file):
+        return RunPage(runs=[])
+    async with _read_store(request) as store:
+        rows = await list_runs(
+            store, str(root), before=before, limit=limit + 1, status=status, kind=kind
+        )
+    page = rows[:limit]
+    return RunPage(
+        runs=[RunSummary(**dict(row)) for row in page],
+        next_before=page[-1]["position"] if len(rows) > limit else None,
+    )
 
 
 @router.get("/runs/{run_id}/modules")
 async def run_modules(run_id: str, request: Request) -> RunModules:
     async with _read_store(request) as store:
-        await _run_row(store, run_id)
+        await _run_row(store, run_id, request)
         return RunModules(run_id=run_id, run_tasks=await store.list_tasks(run_id))
 
 
@@ -145,12 +200,22 @@ async def run_events(
     request: Request,
     after_seq: Annotated[int, Query(ge=0, le=_MAX_SEQ)] = 0,
     last_event_id: Annotated[int | None, Header(ge=0, le=_MAX_SEQ)] = None,
+    named: bool = True,
+    limit: Annotated[int, Query(ge=1, le=500)] = 256,
 ) -> StreamingResponse:
     async with _read_store(request) as store:
-        await _run_row(store, run_id)
+        await _run_row(store, run_id, request)
         cursor = max(after_seq, last_event_id or 0)
         # Prepare the persisted batch before sending headers so failures cannot emit a partial batch.
-        events = [event async for event in stream_events(store, run_id, after_seq=cursor)]
+        try:
+            events = [
+                event
+                async for event in stream_events(
+                    store, run_id, after_seq=cursor, limit=limit, named=named
+                )
+            ]
+        except RunError as exc:
+            raise HTTPException(409, str(exc)) from None
     return StreamingResponse(
         iter(events), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
     )
@@ -207,7 +272,7 @@ async def artifact(run_id: str, ref: str, request: Request) -> PlainTextResponse
         raise HTTPException(400, "bad_reference")
     folder: Path = request.app.state.artifacts_dir
     async with _read_store(request) as store:
-        await _run_row(store, run_id)
+        await _run_row(store, run_id, request)
         if not await _artifact_linked(store, folder, run_id, ref):
             raise HTTPException(404, "artifact_not_found")
     content = await _read_artifact(folder, ref, failure="artifact_not_found")
@@ -217,7 +282,7 @@ async def artifact(run_id: str, ref: str, request: Request) -> PlainTextResponse
 @router.get("/runs/{run_id}/report")
 async def run_report(run_id: str, request: Request) -> WorkflowReport:
     async with _read_store(request) as store:
-        await _run_row(store, run_id)
+        await _run_row(store, run_id, request)
         report_ref = (await _report_refs(store, run_id)).get("report")
     if report_ref is None:
         raise HTTPException(404, "report_not_found")
@@ -229,7 +294,7 @@ async def run_report(run_id: str, request: Request) -> WorkflowReport:
 @router.get("/environments/{run_id}")
 async def environment(run_id: str, request: Request) -> EnvironmentInfo:
     async with _read_store(request) as store:
-        await _run_row(store, run_id)
+        await _run_row(store, run_id, request)
         receipts = await store.list_operations(run_id)
     return EnvironmentInfo(
         run_id=run_id,

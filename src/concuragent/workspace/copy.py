@@ -11,6 +11,18 @@ from concuragent.policy.paths import resolve_source, source_type
 SKIP = {"node_modules", "target", "dist", "build", "__pycache__", "venv"}
 
 
+def _io_path(path: Path) -> Path:
+    """Windows 长路径只用于文件访问，清单和策略仍使用相对路径。"""
+    if os.name != "nt":
+        return path
+    name = os.path.abspath(path)
+    if name.startswith(("\\\\?\\", "\\\\.\\")):
+        return Path(name)
+    if name.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + name[2:])
+    return Path("\\\\?\\" + name)
+
+
 def materialize(
     root: Path,
     destination: Path | None = None,
@@ -19,13 +31,16 @@ def materialize(
     maven: bool = False,
 ) -> str:
     """生成清单指纹；可复制或预演一次修改，绝不写回来源。"""
-    root = root.resolve(strict=True)
+    root = _io_path(root).resolve(strict=True)
     if not root.is_dir():
         raise RunError("invalid_root")
     if destination:
+        destination = _io_path(destination)
         if destination.resolve().is_relative_to(root):
             raise RunError("recursive_workspace")
         destination.mkdir(parents=True, exist_ok=False)
+    if replacement:
+        replacement = (_io_path(replacement[0]), replacement[1])
     files = size = visited = 0
     fingerprint = hashlib.sha256()
     for directory, folders, names in os.walk(root, onerror=_raise):

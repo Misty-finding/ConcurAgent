@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, BffError, errorText } from "../api";
 import type { ApprovalDecision, Mode, Run } from "../api";
+import { M1aTimeline } from "../components/M1aTimeline";
 import type { useRunEvents } from "../hooks";
 import { Notice, Panel, Status } from "../ui";
 
@@ -58,6 +59,7 @@ export function LiveRunPage({ mode, run, stream, refresh, keys }: {
   }
 
   return <div className="page-stack">
+    <M1aTimeline run={run} events={stream.events} gap={stream.gap} />
     <Panel title="工作流事件">
       <div className="toolbar"><span className="badge info">{phases[stream.phase]}</span>
         <span>续读游标 <code>after_seq={stream.cursor}</code></span>
@@ -71,7 +73,8 @@ export function LiveRunPage({ mode, run, stream, refresh, keys }: {
           <tbody>{[...stream.events].reverse().map((event) => <tr key={event.seq}>
             <td><code>{event.seq}</code></td><td><code>{event.ts}</code></td>
             <td>{event.stage}{event.task_id && <> / <code>{event.task_id}</code></>}</td>
-            <td><code>{event.type}</code></td><td><Status value={event.status} /></td><td>{event.elapsed_ms} ms</td>
+            <td><code>{event.type}</code></td><td><Status value={event.status} /></td>
+            <td>{event.elapsed_ms > 0 ? `${event.elapsed_ms} ms` : "—"}</td>
             <td>{event.refs !== "{}" && <details><summary>查看</summary><pre>{event.refs}</pre></details>}</td>
           </tr>)}</tbody>
         </table></div>
